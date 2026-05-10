@@ -37,7 +37,7 @@
 #   Each entry: name, status, source, referenced_by[], attributes{}, added, revised
 
 version: 1
-last_updated: ""
+last_updated: "2026-05-10"
 
 # ─── ENTITIES ────────────────────────────────────────────────────────────────
 # Named game-world objects: enemies, NPCs, characters, factions, bosses.
@@ -139,7 +139,238 @@ formulas: []
 #
 # Required fields: name, status, source, referenced_by, value, unit, added
 
-constants: []
+constants:
+  - name: combat_impact_wobble_intensity_spike
+    status: active
+    source: design/gdd/crayon-wobble-shader.md
+    referenced_by:
+      - design/gdd/crayon-wobble-shader.md
+      # Future: design/gdd/combat.md will reference this when authored
+    value: 2.7
+    unit: shader_intensity_multiplier
+    notes: "Combat hit registers — set on struck sprite immediately, Tween back to 1.0 over 0.3s (cubic ease-out)."
+    added: 2026-05-09
+    revised: ""
+
+  - name: death_dissolve_wobble_intensity_max
+    status: active
+    source: design/gdd/crayon-wobble-shader.md
+    referenced_by:
+      - design/gdd/crayon-wobble-shader.md
+      # Future: design/gdd/pre-post-round-screens.md will reference this
+    value: 3.0
+    unit: shader_intensity_multiplier
+    notes: "Death dissolve target value — ramped from 1.0 over 0.33s linked to alpha fade 1.0→0.0."
+    added: 2026-05-09
+    revised: ""
+
+  - name: prerround_ring_wobble_intensity
+    status: active
+    source: design/gdd/crayon-wobble-shader.md
+    referenced_by:
+      - design/gdd/crayon-wobble-shader.md
+      # Future: design/gdd/pre-post-round-screens.md will reference this
+    value: 2.0
+    unit: shader_intensity_multiplier
+    notes: "Pre-round expanding ring (Art Bible 2.2) — fixed value, set in ring scene _ready()."
+    added: 2026-05-09
+    revised: ""
+
+  - name: arena_floor_wobble_intensity
+    status: active
+    source: design/gdd/crayon-wobble-shader.md
+    referenced_by:
+      - design/gdd/crayon-wobble-shader.md
+      # Future: design/gdd/arena-map-loader.md will reference this
+    value: 0.6
+    unit: shader_intensity_multiplier
+    notes: "TileMapLayer floor wobble — subdued vs. characters. Allowed range 0.5–0.7; default 0.6."
+    added: 2026-05-09
+    revised: ""
+
+  - name: kill_shot_freeze_duration
+    status: active
+    source: design/gdd/camera-view.md
+    referenced_by:
+      - design/gdd/camera-view.md
+      # Future: design/gdd/round-state-machine.md, design/gdd/pre-post-round-screens.md
+    value: 0.4
+    unit: seconds_real_time
+    notes: "Real-time (wall clock), NOT scaled time. Kill-shot freeze duration."
+    added: 2026-05-09
+    revised: ""
+
+  - name: kill_shot_time_scale
+    status: active
+    source: design/gdd/camera-view.md
+    referenced_by:
+      - design/gdd/camera-view.md
+    value: 0.05
+    unit: engine_time_scale_factor
+    notes: "Engine.time_scale during kill-shot freeze. 5% normal speed."
+    added: 2026-05-09
+    revised: ""
+
+  - name: combat_hit_shake_magnitude
+    status: active
+    source: design/gdd/camera-view.md
+    referenced_by:
+      - design/gdd/camera-view.md
+      # Future: design/gdd/combat.md will reference this
+    value: 3.0
+    unit: pixels
+    notes: "Subtle screen shake on every weapon hit. Pillar 1: legible chaos."
+    added: 2026-05-09
+    revised: ""
+
+  - name: combat_hit_shake_duration
+    status: active
+    source: design/gdd/camera-view.md
+    referenced_by:
+      - design/gdd/camera-view.md
+      # Future: design/gdd/combat.md
+    value: 0.15
+    unit: seconds_scaled_time
+    notes: "Hit shake decay duration."
+    added: 2026-05-09
+    revised: ""
+
+  - name: kill_shot_shake_magnitude
+    status: active
+    source: design/gdd/camera-view.md
+    referenced_by:
+      - design/gdd/camera-view.md
+    value: 10.0
+    unit: pixels
+    notes: "Stronger shake layered on kill-shot freeze. Mid of allowed 8-12px range."
+    added: 2026-05-09
+    revised: ""
+
+  - name: kill_shot_shake_duration
+    status: active
+    source: design/gdd/camera-view.md
+    referenced_by:
+      - design/gdd/camera-view.md
+    value: 0.3
+    unit: seconds_scaled_time
+    notes: "Kill-shot shake duration (in scaled time during freeze)."
+    added: 2026-05-09
+    revised: ""
+
+  - name: audio_sfx_pool_size
+    status: active
+    source: design/gdd/audio.md
+    referenced_by:
+      - design/gdd/audio.md
+    value: 8
+    unit: audio_player_nodes
+    notes: "Pre-allocated AudioStreamPlayer2D pool size for concurrent SFX. NEVER allocate at runtime in Web export."
+    added: 2026-05-09
+    revised: ""
+
+  - name: audio_music_crossfade_duration
+    status: active
+    source: design/gdd/audio.md
+    referenced_by:
+      - design/gdd/audio.md
+    value: 1.0
+    unit: seconds
+    notes: "Music transition: fade old track to -80dB over this duration, swap stream, fade new track from -80dB to 0dB."
+    added: 2026-05-09
+    revised: ""
+
+  - name: audio_default_bus_volume_db
+    status: active
+    source: design/gdd/audio.md
+    referenced_by:
+      - design/gdd/audio.md
+      # Future: design/gdd/settings-pause-menu.md will reference this for V1 sliders
+    value: 0.0
+    unit: decibels
+    notes: "MVP default for Master/Music/SFX buses. V1 Settings menu will allow runtime adjustment."
+    added: 2026-05-09
+    revised: ""
+
+  - name: save_file_version_mvp
+    status: active
+    source: design/gdd/save-load.md
+    referenced_by:
+      - design/gdd/save-load.md
+    value: 1
+    unit: schema_version
+    notes: "Current MVP save schema version. Increment to 2 when V1 schema lands."
+    added: 2026-05-09
+    revised: ""
+
+  - name: save_debounce_duration
+    status: active
+    source: design/gdd/save-load.md
+    referenced_by:
+      - design/gdd/save-load.md
+    value: 0.5
+    unit: seconds
+    notes: "Debounce window for coalescing rapid set() calls into one disk write. Critical events bypass via direct save() call."
+    added: 2026-05-09
+    revised: ""
+
+  - name: save_file_path
+    status: active
+    source: design/gdd/save-load.md
+    referenced_by:
+      - design/gdd/save-load.md
+    value: "user://save.json"
+    unit: godot_filesystem_path
+    notes: "On Web (HTML5) maps to IndexedDB. On Desktop maps to OS user data dir."
+    added: 2026-05-09
+    revised: ""
+
+  - name: max_hp
+    status: active
+    source: design/gdd/health-damage.md
+    referenced_by:
+      - design/gdd/health-damage.md
+      # Future: design/gdd/combat.md, design/gdd/stickman-spawning.md, design/gdd/hud.md
+    value: 100
+    unit: hit_points
+    notes: "Initial HP at spawn for every stickman. All 4 stickmen identical in MVP."
+    added: 2026-05-10
+    revised: ""
+
+  - name: headshot_multiplier
+    status: active
+    source: design/gdd/health-damage.md
+    referenced_by:
+      - design/gdd/health-damage.md
+      # Future: design/gdd/combat.md will reference for hit-location classification
+    value: 2.5
+    unit: damage_multiplier
+    notes: "Damage multiplier on HEAD hits. Body hits use 1.0× (no multiplier). AOE/bomb hits classified as BODY regardless of overlap."
+    added: 2026-05-10
+    revised: ""
+
+  - name: wounded_threshold
+    status: active
+    source: design/gdd/health-damage.md
+    referenced_by:
+      - design/gdd/health-damage.md
+      # Future: design/gdd/hud.md will reference for bar color transitions
+    value: 50
+    unit: hit_points
+    notes: "HP below which Wounded state begins (Sunshine Yellow bar; player fill -15% saturation)."
+    added: 2026-05-10
+    revised: ""
+
+  - name: critical_threshold
+    status: active
+    source: design/gdd/health-damage.md
+    referenced_by:
+      - design/gdd/health-damage.md
+      # Future: design/gdd/hud.md will reference for bar color transitions and pulse
+    value: 25
+    unit: hit_points
+    notes: "HP below which Critical state begins (Crayon Red bar + ±1px pulse at 4Hz; player fill -30% saturation)."
+    added: 2026-05-10
+    revised: ""
 
 # Example:
 #
