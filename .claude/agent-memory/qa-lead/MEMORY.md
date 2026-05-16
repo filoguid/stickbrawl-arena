@@ -1,0 +1,2 @@
+- [User language preference](user_language.md) — Italian for chat, English for files
+- [Stickbrawl Arena project context](project_stickbrawl.md) — game concept, pillars, MVP weapon context

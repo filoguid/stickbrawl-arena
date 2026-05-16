@@ -37,7 +37,7 @@
 #   Each entry: name, status, source, referenced_by[], attributes{}, added, revised
 
 version: 1
-last_updated: "2026-05-10"
+last_updated: "2026-05-10"  # Round State Machine GDD complete (after Weapons)
 
 # ─── ENTITIES ────────────────────────────────────────────────────────────────
 # Named game-world objects: enemies, NPCs, characters, factions, bosses.
@@ -106,7 +106,271 @@ items: []
 #   output_range[min, max], added
 # Optional: expression (the actual formula), notes
 
-formulas: []
+formulas:
+  - name: stickman_spawn_rotation
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+      # Future: design/gdd/stickman-spawning.md will reference for spawn picker logic
+    variables:
+      - round_n
+    output_range: ["4 distinct ints in [0,5]", "4 distinct ints in [0,5]"]
+    expression: "selected_indices(n) = [posmod(n*2 + k, 6) for k in 0..3]"
+    notes: "Cycle length 3 — round 0=ABCD, round 1=CDEF, round 2=EFAB, round 3=ABCD. Uses posmod for negative-input safety."
+    added: 2026-05-10
+    revised: ""
+
+  - name: weapon_ring_eligibility
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+      # Future: design/gdd/weapon-spawning.md
+    variables:
+      - ring_i_position
+      - ring_j_position
+      - D_min
+    output_range: [false, true]
+    expression: "is_eligible_pair(i,j) := dist(i,j) > D_min, with D_min=200 px (strict >)"
+    notes: "Boundary at exactly 200 px is INELIGIBLE. Used by rejection-sampling shuffle in arena loader; capped at 100 retries (arena_f2_retry_cap), falls back to greedy on exhaustion."
+    added: 2026-05-10
+    revised: ""
+
+  - name: hazard_placement_validity
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+    variables:
+      - candidate_position
+      - spawn_marker_set
+      - R_excl
+    output_range: [false, true]
+    expression: "is_hazard_position_valid(pos, S) := min_dist(pos, S) >= R_excl, with R_excl=180 px (inclusive >=)"
+    notes: "Authoring-time validation. Boundary at exactly 180 px is VALID. Set S contains all 6 stickman spawn markers (not just per-round active 4)."
+    added: 2026-05-10
+    revised: ""
+
+  - name: arena_rng_seed
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+    variables:
+      - round_n
+      - match_id
+      - SEED_BIAS
+    output_range: [12345, 9223372036854775807]
+    expression: "arena_rng_seed(round_n, match_id) = (match_id * 31 + round_n) + 12345"
+    notes: "Deterministic seed for arena weapon-ring shuffle. Guaranteed nonzero (SEED_BIAS=12345). At (0,0) → 12345, at (0,1) → 12376. int64 — practically unbounded match_id capacity."
+    added: 2026-05-10
+    revised: ""
+
+  - name: movement_steering_force
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+    variables:
+      - input_vector
+      - linear_velocity
+      - MOVE_SPEED
+      - STEERING_STRENGTH
+    output_range: ["unbounded", "unbounded — typically [-2000, 2000] px/s² per axis"]
+    expression: "steering = ((input_vector * MOVE_SPEED) - linear_velocity) * STEERING_STRENGTH; apply_central_force(steering)"
+    notes: "Movement F1. Steering-force pattern. Time to converge to desired_velocity from rest ≈ 6-10 frames at default values (0.1-0.17s)."
+    added: 2026-05-10
+    revised: ""
+
+  - name: movement_combined_velocity
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+    variables:
+      - linear_velocity_t
+      - knockback_J
+      - linear_damp
+      - dt
+      - steering
+      - mass
+    output_range: ["bounded by V_MAX in ACTIVE state", "unbounded in DEAD state"]
+    expression: "v(t+dt) = ( v(t) + J ) * (1 - linear_damp * dt) + (steering / mass) * dt"
+    notes: "Movement F3 — DOCUMENTATION ONLY. Godot's solver implements this implicitly. Reading: knockback adds first, damping attenuates both prior velocity AND knockback in same step, then steering corrects toward desired."
+    added: 2026-05-10
+    revised: ""
+
+  - name: body_thud_audio_gate
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+    variables:
+      - collision_relative_velocity
+      - THUD_MIN_VELOCITY
+    output_range: [false, true]
+    expression: "should_play = collision_relative_velocity.length() >= THUD_MIN_VELOCITY (default 150 px/s)"
+    notes: "Movement F5. Below threshold no SFX. Prevents wall-shuffle SFX spam. Volume scaled by min(1.0, velocity / 600) when triggered."
+    added: 2026-05-10
+    revised: ""
+
+  - name: combat_hit_location_classification
+    status: active
+    source: design/gdd/combat-hit-detection.md
+    referenced_by:
+      - design/gdd/combat-hit-detection.md
+    variables:
+      - weapon_is_aoe
+      - entered_areas_this_frame_for_target
+    output_range: [HEAD, BODY]
+    expression: "BODY if is_aoe else (HEAD if any HeadHitbox in buffer else BODY)"
+    notes: "Combat F1. Buffer-based deferred resolution at end of physics frame. HEAD wins on geometric tie regardless of signal-emission order. AOE always BODY (per H&D Rule 6)."
+    added: 2026-05-10
+    revised: ""
+
+  - name: combat_aoe_damage_falloff
+    status: active
+    source: design/gdd/combat-hit-detection.md
+    referenced_by:
+      - design/gdd/combat-hit-detection.md
+      # Future: design/gdd/weapons.md
+    variables:
+      - d
+      - R
+      - D_max
+      - D_min
+    output_range: [D_min, D_max]
+    expression: "aoe_damage = D_min + (D_max - D_min) * (1 - d / R), clamped"
+    notes: "Combat F2. Linear falloff. Quadratic was rejected (too soft center, too hard edge cliff). D_max, D_min, R are per-weapon constants in Weapons GDD."
+    added: 2026-05-10
+    revised: ""
+
+  - name: combat_aoe_knockback_falloff
+    status: active
+    source: design/gdd/combat-hit-detection.md
+    referenced_by:
+      - design/gdd/combat-hit-detection.md
+      # Future: design/gdd/weapons.md
+    variables:
+      - C
+      - T
+      - d
+      - R
+      - K_max
+      - K_min
+    output_range: ["magnitude in [K_min, K_max] px/s", "magnitude in [K_min, K_max] px/s"]
+    expression: "knockback_vector = (T-C).normalized() * (K_min + (K_max - K_min) * (1 - d/R)); fallback random unit vector if d < 1.0"
+    notes: "Combat F3. Same linear-falloff shape as F2 but on impulse magnitude. Direction is outward radial. Degenerate-distance fallback uses bomb-RNG-seeded random unit vector (deterministic across replays)."
+    added: 2026-05-10
+    revised: ""
+
+  - name: combat_per_weapon_knockback
+    status: active
+    source: design/gdd/combat-hit-detection.md
+    referenced_by:
+      - design/gdd/combat-hit-detection.md
+      - design/gdd/weapons.md
+    variables:
+      - base_knockback
+      - hit_location
+      - HEAD_KNOCKBACK_SCALAR
+      - hit_direction
+    output_range: ["magnitude in [0, base_knockback × HEAD_KNOCKBACK_SCALAR]", "magnitude in [0, base_knockback × HEAD_KNOCKBACK_SCALAR]"]
+    expression: "knockback_vector = hit_direction.normalized() * base_knockback * (HEAD_KNOCKBACK_SCALAR if HEAD else 1.0)"
+    notes: "Combat F4. Non-AOE weapons. HEAD scalar 1.5 makes head hits 50% more knockback than body hits with the same weapon — visible differentiator beyond damage. Vector2.RIGHT fallback if hit_direction is zero (degenerate)."
+    added: 2026-05-10
+    revised: 2026-05-10
+
+  - name: weapon_per_hit_damage_chain
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md, design/gdd/combat-hit-detection.md, design/gdd/health-damage.md]
+    variables: [base_damage, hit_location, HEADSHOT_MULTIPLIER]
+    output_range: [1, 250]
+    expression: "final_damage = round(base_damage * (HEADSHOT_MULTIPLIER if HEAD else 1.0))"
+    notes: "Weapons W-F2. Composes Weapons base_damage with H&D F1's headshot multiplier. AOE always BODY (per Combat Rule 5)."
+    added: 2026-05-10
+
+  - name: weapon_slingshot_projectile_motion
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    variables: [spawn_pos, direction, projectile_speed, t]
+    output_range: ["pos within arena bounds OR despawned"]
+    expression: "pos(t) = spawn_pos + direction.normalized() * projectile_speed * t; despawn at dist=900 OR first hit OR wall contact"
+    notes: "Weapons W-F4. Linear projectile motion (no gravity). Max flight time = 900/550 ≈ 1.636s."
+    added: 2026-05-10
+
+  - name: weapon_bomb_fuse_timing
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    variables: [fuse_landed_at, t, fuse_delay]
+    output_range: [false, true]
+    expression: "is_detonating = (t - fuse_landed_at) >= fuse_delay (1.2s scaled)"
+    notes: "Weapons W-F5. Fuse begins on landing (not throw). Scaled time — slows during kill-shot freeze. INERT while held (fuse not counting)."
+    added: 2026-05-10
+
+  - name: weapon_banana_slip_persistence
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    variables: [peel_spawned_at, t, peel_lifetime, peel_triggered]
+    output_range: [false, true]
+    expression: "peel_active = (t < peel_spawned_at + 3.5) AND (NOT peel_triggered)"
+    notes: "Weapons W-F6. Single-trigger per peel — first stickman to enter Area2D triggers slip and despawns peel. Slip applies Movement.apply_external_impulse with random unit direction × 1200 px/s. NO H&D call, NO Combat reaction chain."
+    added: 2026-05-10
+
+  - name: weapon_rarity_assignment
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md, design/gdd/arena-map-loader.md]
+    variables: [arena_rng_seed, roll]
+    output_range: ["{MOCIO, SLINGSHOT, BANANA, BOMB}"]
+    expression: "MOCIO if roll<0.50; SLINGSHOT if roll<0.675; BANANA if roll<0.85; else BOMB"
+    notes: "Weapons W-F7. Rarity-weighted weapon assignment per chalk ring. Seeded by Arena's per-round RNG (W-F4) for replay-stable distributions. Override: ≥1 Mocio guaranteed per round."
+    added: 2026-05-10
+
+  - name: rsm_danger_zone_phase_schedule
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    variables: [elapsed_s, round_index, T_WARN, T_CLOSE, T_LETHAL, ROUND3_TEMPO_FACTOR]
+    output_range: ["{SAFE, WARNING, CLOSING, LETHAL}"]
+    expression: "T_*_eff(n) = T_* × (ROUND3_TEMPO_FACTOR if n==2 else 1.0); phase = SAFE/WARNING/CLOSING/LETHAL based on elapsed_s vs effective thresholds"
+    notes: "RSM F2. Round 3 applies 0.75× tempo factor — phases fire 25% earlier. Hard timeout NOT scaled."
+    added: 2026-05-10
+
+  - name: rsm_match_end_check
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    variables: [wins_per_stickman, round_index, WINS_TO_WIN_MATCH]
+    output_range: [false, true]
+    expression: "match_over = (∃ id: wins[id] >= 2) OR (round_index == 2 AND no winner)"
+    notes: "RSM F3. Best-of-3 first-to-2 OR DRAW after 3 rounds. WINS_TO_WIN_MATCH=2 game-concept locked."
+    added: 2026-05-10
+
+  - name: rsm_simultaneous_death_resolution
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md, design/gdd/combat-hit-detection.md]
+    variables: [_alive_count, _alive_flags]
+    output_range: ["{KILL_SHOT(survivor), KILL_SHOT(null=DRAW), CONTINUE}"]
+    expression: "deferred check at frame end: alive_count==1 → winner=survivor; alive_count==0 → winner=null DRAW; else CONTINUE"
+    notes: "RSM F4. Resolves Combat OQ-COM-01. DRAW = no win credited (Pillar 1 — most legible). call_deferred batches same-frame deaths."
+    added: 2026-05-10
+
+  - name: rsm_timeout_resolution
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    variables: [_round_timer, _alive_stickmen, current_hp]
+    output_range: ["{winner=highest_hp, winner=null DRAW}"]
+    expression: "if _round_timer >= 180 AND alive_count>1: sort by HP desc; winner = top OR null on tie. SKIP KILL_SHOT, go to POST_ROUND."
+    notes: "RSM F5. Timeout is administrative, not cinematic — kill-shot freeze NOT triggered. Pre/Post-Round Screens renders with was_timeout=true."
+    added: 2026-05-10
 
 # Example:
 #
@@ -145,12 +409,12 @@ constants:
     source: design/gdd/crayon-wobble-shader.md
     referenced_by:
       - design/gdd/crayon-wobble-shader.md
-      # Future: design/gdd/combat.md will reference this when authored
+      - design/gdd/combat-hit-detection.md
     value: 2.7
     unit: shader_intensity_multiplier
-    notes: "Combat hit registers — set on struck sprite immediately, Tween back to 1.0 over 0.3s (cubic ease-out)."
+    notes: "Combat BODY-hit wobble peak. Set on struck sprite immediately, Tween back to 1.0 over 0.3s (scaled). Combat owns the trigger; shader owns the parameter contract."
     added: 2026-05-09
-    revised: ""
+    revised: 2026-05-10
 
   - name: death_dissolve_wobble_intensity_max
     status: active
@@ -181,12 +445,697 @@ constants:
     source: design/gdd/crayon-wobble-shader.md
     referenced_by:
       - design/gdd/crayon-wobble-shader.md
-      # Future: design/gdd/arena-map-loader.md will reference this
+      - design/gdd/arena-map-loader.md
     value: 0.6
     unit: shader_intensity_multiplier
-    notes: "TileMapLayer floor wobble — subdued vs. characters. Allowed range 0.5–0.7; default 0.6."
+    notes: "TileMapLayer floor wobble — subdued vs. characters. Allowed range 0.5–0.7; default 0.6. Arena/Map Loader applies this to all 3 TileMapLayer nodes (Floor, Walls, Hazards)."
     added: 2026-05-09
+    revised: 2026-05-10
+
+  - name: arena_weapon_ring_d_min
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+      # Future: design/gdd/weapon-spawning.md will read this when authored
+    value: 200
+    unit: pixels
+    notes: "Formula F2 minimum pairwise distance between any two active weapon rings in the same round. Strict > (200 px exact is ineligible). Tunable 150–250."
+    added: 2026-05-10
     revised: ""
+
+  - name: arena_hazard_exclusion_radius
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+    value: 180
+    unit: pixels
+    notes: "Formula F3 minimum distance from any hazard to the nearest stickman spawn marker. Inclusive >= (180 px exact is permitted). Tunable 120–240. Authoring-time check."
+    added: 2026-05-10
+    revised: ""
+
+  - name: arena_seed_bias
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+    value: 12345
+    unit: rng_seed_bias_constant
+    notes: "Formula F4 zero-guard constant. Ensures arena_rng_seed never returns 0 even at degenerate (round_n=0, match_id=0) input."
+    added: 2026-05-10
+    revised: ""
+
+  - name: arena_f2_retry_cap
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+    value: 100
+    unit: rejection_sampling_attempts
+    notes: "Formula F2 rejection-sampling shuffle retry limit. On exhaustion, fall back to greedy maximum-pairwise-distance subset and emit warning."
+    added: 2026-05-10
+    revised: ""
+
+  - name: arena_footprint_width
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+      # Future: design/gdd/camera-view.md may reference; design/gdd/danger-zone.md will reference
+    value: 1280
+    unit: pixels
+    notes: "Arena outer footprint width at 1× reference resolution. Locked (not a tuning knob). Calibrated to 60 px ragdoll body width and 2-3 min round duration."
+    added: 2026-05-10
+    revised: ""
+
+  - name: arena_footprint_height
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+      # Future: design/gdd/camera-view.md, design/gdd/danger-zone.md
+    value: 720
+    unit: pixels
+    notes: "Arena outer footprint height at 1× reference resolution. Locked. Matches default browser viewport aspect."
+    added: 2026-05-10
+    revised: ""
+
+  - name: arena_stickman_spawn_pool_size
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+      # Future: design/gdd/stickman-spawning.md
+    value: 6
+    unit: marker_count
+    notes: "Pool size of stickman spawn markers (StickmanSpawn_A..F). Locked — coupled to F1 rotation step (2) and active count (4) yielding cycle length 3 = best-of-3 round count."
+    added: 2026-05-10
+    revised: ""
+
+  - name: arena_weapon_ring_pool_size
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+      # Future: design/gdd/weapon-spawning.md
+    value: 6
+    unit: marker_count
+    notes: "Pool size of weapon ring markers (WeaponSpawn_01..06). Locked — provides 6-choose-4 = 15 permutation space for per-round variation."
+    added: 2026-05-10
+    revised: ""
+
+  - name: arena_active_per_round
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+      # Future: design/gdd/stickman-spawning.md, design/gdd/weapon-spawning.md
+    value: 4
+    unit: marker_count
+    notes: "Number of stickman spawn markers AND weapon ring markers active per round (out of pool of 6). Locked — equals MVP player count (1 player + 3 bots) and weapon-drama calibration."
+    added: 2026-05-10
+    revised: ""
+
+  - name: movement_max_speed
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+      # Future: design/gdd/bot-ai.md (pathfinding speed expectations), design/gdd/combat.md (knockback magnitude calibration)
+    value: 400
+    unit: pixels_per_second
+    notes: "V_MAX — speed cap in ACTIVE state. Range 240-600. PROVISIONAL until Sprint 1 Week 1 playtest. Cap is LIFTED in DEAD state."
+    added: 2026-05-10
+    revised: ""
+
+  - name: movement_steering_strength
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+    value: 700
+    unit: steering_force_coefficient
+    notes: "Stiffness of steering-force pattern (desired_velocity - linear_velocity) * STEERING_STRENGTH. Range 400-1500. Tunes 'how snappy' input feels. PROVISIONAL."
+    added: 2026-05-10
+    revised: ""
+
+  - name: movement_linear_damp
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+    value: 6.0
+    unit: godot_linear_damp_units
+    notes: "RigidBody2D linear_damp. Single-regime (no state switching). Range 3.0-10.0. Tunes deceleration after input release AND knockback decay. PROVISIONAL."
+    added: 2026-05-10
+    revised: ""
+
+  - name: movement_angular_damp
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+    value: 4.0
+    unit: godot_angular_damp_units
+    notes: "RigidBody2D angular_damp. Range 2.0-8.0. Tunes how long ragdoll spin lasts. lock_rotation = false. PROVISIONAL."
+    added: 2026-05-10
+    revised: ""
+
+  - name: movement_stickman_mass
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+      # Future: design/gdd/combat.md (knockback magnitudes scale against this)
+    value: 1.0
+    unit: godot_rigidbody_mass_units
+    notes: "Default RigidBody2D.mass. Range 0.5-2.0. Doubling halves velocity response to same impulse. Recommend keeping at 1.0 in MVP — Combat tunes around it."
+    added: 2026-05-10
+    revised: ""
+
+  - name: movement_capsule_width
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+      - design/gdd/arena-map-loader.md
+    value: 60
+    unit: pixels
+    notes: "Stickman CapsuleShape2D width. Coupled to arena hazard_exclusion_radius (180 = 3 body widths) and weapon ring D_min calibration. Already implicit in arena GDD."
+    added: 2026-05-10
+    revised: ""
+
+  - name: movement_capsule_height
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+    value: 90
+    unit: pixels
+    notes: "Stickman CapsuleShape2D height. ~1.5x width. Per Art Bible 3.1 silhouette."
+    added: 2026-05-10
+    revised: ""
+
+  - name: body_thud_min_velocity
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+      # Future: design/gdd/audio.md may reference for SFX gating spec
+    value: 150
+    unit: pixels_per_second
+    notes: "Movement F5 audio gate — minimum collision velocity to trigger body-thud SFX on WORLD-layer collision. Below this, no SFX. Range 50-400. Prevents micro-collision spam."
+    added: 2026-05-10
+    revised: ""
+
+  - name: physics_ticks_per_second
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+      - design/gdd/combat-hit-detection.md
+    value: 60
+    unit: hertz
+    notes: "Godot physics step rate. LOCKED at 60 — changing breaks Movement tuning calibration. Project setting: physics/common/physics_ticks_per_second. Combat depends on this for swing window timing."
+    added: 2026-05-10
+    revised: 2026-05-10
+
+  - name: head_hitbox_radius
+    status: active
+    source: design/gdd/combat-hit-detection.md
+    referenced_by:
+      - design/gdd/combat-hit-detection.md
+      # Future: design/gdd/stickman-spawning.md (composes hitbox geometry)
+    value: 15
+    unit: pixels
+    notes: "HeadHitbox CircleShape2D radius. Smaller than the 30px head sprite to avoid lucky-cheap-headshots at oblique angles. Range 10-20. PROVISIONAL until Sprint 1 Week 3 hitbox calibration playtest."
+    added: 2026-05-10
+    revised: ""
+
+  - name: body_hitbox_width
+    status: active
+    source: design/gdd/combat-hit-detection.md
+    referenced_by:
+      - design/gdd/combat-hit-detection.md
+      # Future: design/gdd/stickman-spawning.md
+    value: 50
+    unit: pixels
+    notes: "BodyHitbox CapsuleShape2D width. Slightly inside the 60px stickman capsule. Range 40-60."
+    added: 2026-05-10
+    revised: ""
+
+  - name: body_hitbox_height
+    status: active
+    source: design/gdd/combat-hit-detection.md
+    referenced_by:
+      - design/gdd/combat-hit-detection.md
+      # Future: design/gdd/stickman-spawning.md
+    value: 70
+    unit: pixels
+    notes: "BodyHitbox CapsuleShape2D height. Slightly inside the 90px stickman capsule. Range 60-80."
+    added: 2026-05-10
+    revised: ""
+
+  - name: head_knockback_scalar
+    status: active
+    source: design/gdd/combat-hit-detection.md
+    referenced_by:
+      - design/gdd/combat-hit-detection.md
+      # Future: design/gdd/weapons.md
+    value: 1.5
+    unit: knockback_multiplier
+    notes: "Combat F4 — knockback scalar applied on HEAD hits (BODY = 1.0×). Range 1.0-2.0. Locked at 1.5 in MVP. PROVISIONAL — playtest validation Sprint 1 Week 3."
+    added: 2026-05-10
+    revised: ""
+
+  - name: weapon_hitbox_collision_layer
+    status: active
+    source: design/gdd/combat-hit-detection.md
+    referenced_by:
+      - design/gdd/combat-hit-detection.md
+      - design/gdd/movement.md
+      # Future: design/gdd/stickman-spawning.md, design/gdd/weapons.md
+    value: 5
+    unit: collision_layer_bit
+    notes: "5th collision layer. Stickman HeadHitbox + BodyHitbox Area2D use this as `collision_layer`. Weapon Area2D (melee, projectile, banana) use this as `collision_mask`. Bomb intersect_shape uses STICKMAN (2), NOT this layer. Extends Movement Rule 9's locked 4-layer table."
+    added: 2026-05-10
+    revised: ""
+
+  - name: combat_head_hit_wobble_intensity_spike
+    status: active
+    source: design/gdd/combat-hit-detection.md
+    referenced_by:
+      - design/gdd/combat-hit-detection.md
+      - design/gdd/crayon-wobble-shader.md
+    value: 3.0
+    unit: shader_intensity_multiplier
+    notes: "Combat HEAD-hit wobble peak (vs BODY peak 2.7 in combat_impact_wobble_intensity_spike). Tween back to 1.0 over 0.3s. Distinct from death_dissolve_wobble_intensity_max despite same numeric value — different semantic / trigger."
+    added: 2026-05-10
+    revised: ""
+
+  - name: combat_wobble_spike_duration
+    status: active
+    source: design/gdd/combat-hit-detection.md
+    referenced_by:
+      - design/gdd/combat-hit-detection.md
+      - design/gdd/crayon-wobble-shader.md
+    value: 0.3
+    unit: seconds_scaled_time
+    notes: "Combat hit wobble spike Tween duration (peak → 1.0). Scaled time — slows during kill-shot freeze for cinematic effect. Range 0.15-0.5."
+    added: 2026-05-10
+    revised: ""
+
+  # ─── Weapons GDD constants (per-weapon locked numerics) ───
+  - name: weapon_mocio_base_damage
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by:
+      - design/gdd/weapons.md
+      - design/gdd/combat-hit-detection.md
+    value: 20
+    unit: hit_points
+    notes: "Mocio body-hit damage. Headshot = round(20 × 2.5) = 50. 5 body hits to kill. PROVISIONAL — Sprint 1 Week 3 playtest."
+    added: 2026-05-10
+
+  - name: weapon_mocio_base_knockback
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 700
+    unit: pixels_per_second
+    notes: "Mocio body-hit knockback. HEAD = 700 × 1.5 = 1050. Travel @ damp=6 = 117 px (175 head)."
+    added: 2026-05-10
+
+  - name: weapon_mocio_swing_duration
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 0.28
+    unit: seconds_scaled_time
+    notes: "Mocio swing window (Area2D monitoring=true duration). Swing arc 80° fan, reach 90 px."
+    added: 2026-05-10
+
+  - name: weapon_mocio_swing_cycle
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 0.45
+    unit: seconds_scaled_time
+    notes: "Total Mocio swing cycle (anticipation + active + recovery). DPS = 20/0.45 = 44.4 HP/s."
+    added: 2026-05-10
+
+  - name: weapon_mocio_arc_degrees
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 80
+    unit: degrees
+    notes: "Mocio swing fan arc width. Asymmetric — wider on swing-forward side. Range 60-120."
+    added: 2026-05-10
+
+  - name: weapon_mocio_reach_px
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 90
+    unit: pixels
+    notes: "Mocio swing arc radius. ~1.5 stickman body widths. Range 60-130."
+    added: 2026-05-10
+
+  - name: weapon_slingshot_base_damage
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md, design/gdd/combat-hit-detection.md]
+    value: 25
+    unit: hit_points
+    notes: "Slingshot body damage. Headshot = round(25 × 2.5) = 63. 4 body hits OR 2 headshots to kill. Higher than Mocio because precision-required + ammo-limited."
+    added: 2026-05-10
+
+  - name: weapon_slingshot_base_knockback
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 900
+    unit: pixels_per_second
+    notes: "Slingshot body knockback. HEAD = 1350. Single directed impulse — punches harder than Mocio's tangential arc."
+    added: 2026-05-10
+
+  - name: weapon_slingshot_projectile_speed
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 550
+    unit: pixels_per_second
+    notes: "Slingshot pellet flight speed. Crosses 1280px arena in ~2.3s. Dodgeable per Pillar 1."
+    added: 2026-05-10
+
+  - name: weapon_slingshot_projectile_max_distance
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 900
+    unit: pixels
+    notes: "Despawn distance for slingshot projectile. ~70% arena width. Prevents cross-arena spam."
+    added: 2026-05-10
+
+  - name: weapon_slingshot_ammo_max
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 3
+    unit: shots
+    notes: "Slingshot total shots before consumed. Range 1-5. PROVISIONAL — A/B test in Sprint 1 Week 3."
+    added: 2026-05-10
+
+  - name: weapon_slingshot_reload_duration
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 0.8
+    unit: seconds_scaled_time
+    notes: "Delay between consecutive Slingshot shots. DPS = 25/0.8 = 31.25 HP/s (lower than Mocio's 44.4 — range premium)."
+    added: 2026-05-10
+
+  - name: weapon_slingshot_aim_movement_penalty
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md, design/gdd/movement.md]
+    value: 0.5
+    unit: speed_multiplier
+    notes: "Slingshot aim state reduces holder's MOVE_SPEED to 50% (200 px/s instead of 400). Identity feature — commitment creates vulnerability."
+    added: 2026-05-10
+
+  - name: weapon_bomb_aoe_radius
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md, design/gdd/combat-hit-detection.md]
+    value: 160
+    unit: pixels
+    notes: "Bomb AOE radius (R parameter for Combat F2/F3 falloff). ~12% arena width. Catches multiple stickmen if clustered, escape-able from any starting position within R at V_MAX=400."
+    added: 2026-05-10
+
+  - name: weapon_bomb_d_max
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md, design/gdd/combat-hit-detection.md]
+    value: 100
+    unit: hit_points
+    notes: "Bomb max damage at d=0 (center). EQUALS MAX_HP=100 → one-shot kill at center is intentional (signature 'moment of glory'). Counter-balanced by 1.2s telegraphed fuse."
+    added: 2026-05-10
+
+  - name: weapon_bomb_d_min
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md, design/gdd/combat-hit-detection.md]
+    value: 20
+    unit: hit_points
+    notes: "Bomb min damage at d=R (edge). Equal to one Mocio body hit — edge hits don't kill but sting."
+    added: 2026-05-10
+
+  - name: weapon_bomb_k_max
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md, design/gdd/combat-hit-detection.md]
+    value: 2400
+    unit: pixels_per_second
+    notes: "Bomb max knockback at center. Travel = 400 px (31% arena width). Dead stickmen (no V_MAX cap per Movement) launch at full impulse."
+    added: 2026-05-10
+
+  - name: weapon_bomb_k_min
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md, design/gdd/combat-hit-detection.md]
+    value: 600
+    unit: pixels_per_second
+    notes: "Bomb min knockback at edge. Positional disruption, not a launch. Travel = 100 px."
+    added: 2026-05-10
+
+  - name: weapon_bomb_fuse_delay
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 1.2
+    unit: seconds_scaled_time
+    notes: "Bomb fuse duration after landing. Range 0.8-2.0. Counter-play window: V_MAX=400 × 1.2s = 480 px clearance from any starting position within R=160 px."
+    added: 2026-05-10
+
+  - name: weapon_bomb_throw_speed
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 480
+    unit: pixels_per_second
+    notes: "Bomb throw initial velocity. Slightly above V_MAX=400 so thrown bomb crosses arena meaningfully. No bounce on wall (restitution=0)."
+    added: 2026-05-10
+
+  - name: weapon_banana_base_damage
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 3
+    unit: hit_points
+    notes: "Banana direct hit damage. Minimal by design — banana is CC weapon, not damage. Headshot = round(3 × 2.5) = 8. 13 headshots to kill (>10-hit non-lethal target satisfied)."
+    added: 2026-05-10
+
+  - name: weapon_banana_knockback_thrown
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 1600
+    unit: pixels_per_second
+    notes: "Banana direct-hit knockback. Heavy — second highest in roster after Bomb K_max. HEAD = 1600 × 1.5 = 2400 → 400 px travel."
+    added: 2026-05-10
+
+  - name: weapon_banana_knockback_slip
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md, design/gdd/movement.md]
+    value: 1200
+    unit: pixels_per_second
+    notes: "Banana slip knockback (random direction, single trigger per peel). Bypasses H&D — pure Movement.apply_external_impulse call."
+    added: 2026-05-10
+
+  - name: weapon_banana_throw_speed
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 400
+    unit: pixels_per_second
+    notes: "Banana throw velocity = V_MAX. Slow enough to feel funny, fast enough to connect."
+    added: 2026-05-10
+
+  - name: weapon_banana_projectile_max_distance
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 640
+    unit: pixels
+    notes: "Banana projectile despawn distance. Half arena width. Short-range disruptor."
+    added: 2026-05-10
+
+  - name: weapon_banana_peel_radius
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 30
+    unit: pixels
+    notes: "BananaFloor Area2D radius for slip detection. Slightly over half a stickman body width — careful players step around if they see it."
+    added: 2026-05-10
+
+  - name: weapon_banana_peel_lifetime
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 3.5
+    unit: seconds_scaled_time
+    notes: "BananaFloor auto-despawn time. Range 2.0-5.0. Single-trigger — peel disappears on first slip even if lifetime not expired."
+    added: 2026-05-10
+
+  - name: weapon_pickup_immunity_duration
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 0.5
+    unit: seconds_scaled_time
+    notes: "Post-pickup immunity preventing accidental drops on overlapping rings. Range 0.3-1.0."
+    added: 2026-05-10
+
+  - name: weapon_rarity_common_weight
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 0.50
+    unit: probability
+    notes: "Mocio rarity weight in W-F7 distribution roll. Override: ≥1 Mocio guaranteed per round."
+    added: 2026-05-10
+
+  - name: weapon_rarity_rare_weight
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 0.35
+    unit: probability
+    notes: "Slingshot + Banana combined rarity weight (split 50/50: 0.175 each)."
+    added: 2026-05-10
+
+  - name: weapon_rarity_epic_weight
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 0.15
+    unit: probability
+    notes: "Bomb rarity weight. Expected ~0.6 bombs per round across 4 rings. Range 0.05-0.30."
+    added: 2026-05-10
+
+  # ─── Round State Machine GDD constants ───
+  - name: rsm_round_hard_timeout
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    value: 180
+    unit: seconds_scaled_time
+    notes: "Maximum round duration. Forces F5 timeout resolution if alive_count > 1 at this point. Range 120-240."
+    added: 2026-05-10
+
+  - name: rsm_round_intro_duration
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    value: 2.0
+    unit: seconds_scaled_time
+    notes: "ROUND_INTRO state duration. Stickmen frozen, pre-round circle expands. Range 1.0-3.5."
+    added: 2026-05-10
+
+  - name: rsm_kill_shot_display_duration
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    value: 1.6
+    unit: seconds_scaled_time
+    notes: "Post-freeze hold during KILL_SHOT (after Camera freeze_completed). Range 0.8-2.5. PROVISIONAL — playtest validation."
+    added: 2026-05-10
+
+  - name: rsm_post_round_display_duration
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    value: 3.0
+    unit: seconds_scaled_time
+    notes: "POST_ROUND state duration before next round. Range 2.0-5.0."
+    added: 2026-05-10
+
+  - name: rsm_match_end_display_duration
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    value: 4.0
+    unit: seconds_scaled_time
+    notes: "MATCH_END state duration before auto-restart (MVP). V1 adds player-driven exit. Range 3.0-6.0."
+    added: 2026-05-10
+
+  - name: rsm_kill_shot_freeze_safety
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    value: 2.0
+    unit: seconds_real_time
+    notes: "Defensive timeout if Camera's freeze_completed never fires. Force-transition to POST_ROUND. Range 1.5-3.0."
+    added: 2026-05-10
+
+  - name: rsm_danger_zone_t_warn
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    value: 60
+    unit: seconds_scaled_time
+    notes: "Danger Zone WARNING phase start (boundary visible, no DoT). Range 40-90. Round 3 uses ROUND3_TEMPO_FACTOR (45s)."
+    added: 2026-05-10
+
+  - name: rsm_danger_zone_t_close
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    value: 90
+    unit: seconds_scaled_time
+    notes: "Danger Zone CLOSING phase start (zone shrinking). Range 60-120. Round 3: 67.5s."
+    added: 2026-05-10
+
+  - name: rsm_danger_zone_t_lethal
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    value: 120
+    unit: seconds_scaled_time
+    notes: "Danger Zone LETHAL phase start (DoT applied to outsiders). Range 90-150. Round 3: 90s."
+    added: 2026-05-10
+
+  - name: rsm_round3_tempo_factor
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    value: 0.75
+    unit: tempo_multiplier
+    notes: "Danger Zone phase boundaries scaled by this factor in round 3 (round_index=2). NOT applied to ROUND_HARD_TIMEOUT. Range 0.6-1.0. PROVISIONAL — playtest validation."
+    added: 2026-05-10
+
+  - name: rsm_wins_to_win_match
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md]
+    value: 2
+    unit: round_wins
+    notes: "First-to-2-wins ends match. LOCKED game-concept (best-of-3). Changing requires GDD revision."
+    added: 2026-05-10
+
+  - name: rsm_stickman_count
+    status: active
+    source: design/gdd/round-state-machine.md
+    referenced_by: [design/gdd/round-state-machine.md, design/gdd/movement.md, design/gdd/combat-hit-detection.md]
+    value: 4
+    unit: stickmen
+    notes: "Total stickmen per round (1 player + 3 bots). LOCKED MVP."
+    added: 2026-05-10
 
   - name: kill_shot_freeze_duration
     status: active
@@ -216,24 +1165,24 @@ constants:
     source: design/gdd/camera-view.md
     referenced_by:
       - design/gdd/camera-view.md
-      # Future: design/gdd/combat.md will reference this
+      - design/gdd/combat-hit-detection.md
     value: 3.0
     unit: pixels
-    notes: "Subtle screen shake on every weapon hit. Pillar 1: legible chaos."
+    notes: "Subtle screen shake on every weapon hit. Pillar 1: legible chaos. Combat is the caller via CameraShake.shake(camera, 3.0, 0.15)."
     added: 2026-05-09
-    revised: ""
+    revised: 2026-05-10
 
   - name: combat_hit_shake_duration
     status: active
     source: design/gdd/camera-view.md
     referenced_by:
       - design/gdd/camera-view.md
-      # Future: design/gdd/combat.md
+      - design/gdd/combat-hit-detection.md
     value: 0.15
     unit: seconds_scaled_time
-    notes: "Hit shake decay duration."
+    notes: "Hit shake decay duration. Combat is the caller."
     added: 2026-05-09
-    revised: ""
+    revised: 2026-05-10
 
   - name: kill_shot_shake_magnitude
     status: active
