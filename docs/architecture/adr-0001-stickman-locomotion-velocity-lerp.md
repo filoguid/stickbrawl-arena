@@ -133,7 +133,7 @@ Combat ──apply_external_─────▶   │ 3. apply knockback impulse 
 ```gdscript
 # Unchanged from Movement GDD — this ADR changes internals, not contracts:
 Movement.input_vector: Vector2                       # set by Input (player) / Bot AI (bots)
-Movement.apply_external_impulse(impulse: Vector2)    # Combat → corpses (Rule 10)
+Movement.apply_external_impulse(impulse: Vector2)    # 1-arg method ON the stickman body (Rule 10)
 Movement.get_state() -> State                        # ACTIVE | DEAD
 HealthDamage.consume_knockback(self) -> Vector2      # pulled each frame
 
@@ -157,8 +157,10 @@ STEERING_STRENGTH = 10.0    # 1/s lerp rate; alpha = min(K*delta, 1.0)
   measured ≈ **J/20 px** at defaults (validation run 2026-07-05: 39/59/119 px for
   J = 800/1200/2400 — a consistent 0.79× of the continuous approximation
   `J / (STEERING_STRENGTH + linear_damp)`, i.e. the 60Hz discretization factor);
-  corpse shove ≈ `J / linear_damp` ≈ J/6 px predicted (~3.3× farther — death launches
-  read bigger, on purpose; corpse path not yet measured).
+  corpse shove measured ≈ **0.87 × `J / linear_damp`** (`combat-vertical-slice`
+  2026-07-05: launches 102–153 px, 3 consistent measurements) → **live/corpse
+  differential ≈ 4× (measured)** — death launches read bigger, on purpose. The
+  theoretical continuous ratio (≈ 2.9×) may be quoted only if labeled *theoretical*.
 
 ## Alternatives Considered
 
@@ -207,8 +209,8 @@ STEERING_STRENGTH = 10.0    # 1/s lerp rate; alpha = min(K*delta, 1.0)
 
 - Core locomotion formula is stable, prototype-validated, and frame-rate-tolerant
 - Knockback magnitude differentiation preserved on live targets (Pillar 2)
-- Corpse launches travel ~2.7× farther than live shoves for the same impulse — death reads as
-  spectacle (Pillar 4) with zero extra code
+- Corpse launches travel ~4× farther than live shoves for the same impulse (measured,
+  `combat-vertical-slice` 2026-07-05) — death reads as spectacle (Pillar 4) with zero extra code
 - Runaway-velocity scenario structurally impossible (geometric decay of excess)
 - One constant fewer (`V_MAX` folded into `MOVE_SPEED`)
 
@@ -218,7 +220,10 @@ STEERING_STRENGTH = 10.0    # 1/s lerp rate; alpha = min(K*delta, 1.0)
   ~120 px). If playtest wants "launched across the arena" for live targets, Combat must raise
   J values or we fall back to Alternative 3 (tracked as Movement OQ-9)
 - Direct `linear_velocity` writes partially override solver state each frame — collision
-  response quality relies on the write being *partial* (α < 1) and on 60Hz tick lock
+  response quality relies on the write being *partial* (α < 1) and on 60Hz tick lock.
+  The write lands in `_physics_process` (not `_integrate_forces`), one step behind the
+  solver's contact pass — the 0-clipping result is prototype *evidence*, not an analytical
+  guarantee (Movement Rule 2b documents this; AC-M-F08/F09 regression-cover it)
 - Effective cruise speed sits slightly below `MOVE_SPEED` because damping opposes the lerp
   each step (prototype feel was validated with this interaction included; exact cruise speed
   is measured in playtest, not specified)
@@ -269,9 +274,10 @@ unchanged so only F1's internals and F3's envelope math move.
 - [x] `combat-vertical-slice` prototype (2026-07-05, PROCEED): Mocio combat loop validated —
       pacing confirmed by playtest, live shove ≈ J/20 in combat, corpse launch measured
       102–153 px (~0.87× of J/6, 3 consistent runs), live/corpse differential ≈ 4×, Alt 3
-      fallback not triggered. Residual: corpse-launch *drama* deferred to presentation
-      fidelity (SFX/VFX/shake) — full-round playtest; bomb-vs-mocio differentiation check
-      moves there too (bomb not yet prototyped).
+      fallback not triggered. **Knockback mechanism: RESOLVED. Pillar-2 spectacle
+      (corpse-launch drama) remains an OPEN validation gate** (Movement OQ-9): inconclusive
+      at placeholder fidelity — sign-off at the full-round playtest with SFX/VFX/camera shake;
+      bomb-vs-mocio differentiation check moves there too (bomb not yet prototyped).
 - [ ] AC-M-F11 (input speed bounded by MOVE_SPEED) and AC-M-F12 (knockback NOT hard-clamped,
       monotonic decay) pass in `tests/unit/movement/`
 - [ ] AC-M-E01/E02 (wall press, 2-body pile-up: no clipping, no NaN) pass
@@ -283,7 +289,7 @@ unchanged so only F1's internals and F3's envelope math move.
 |-------------|--------|-------------|--------------------------|
 | `design/gdd/movement.md` | Movement | F1 — input-to-motion translation converging to MOVE_SPEED | Velocity-lerp model, unconditionally stable at 60Hz, prototype-validated |
 | `design/gdd/movement.md` | Movement | Rule 7 — input never suppressed during knockback | Lerp keeps steering live during launch; excess decays geometrically |
-| `design/gdd/movement.md` | Movement | Rule 6 — corpse physics unconstrained for comedy | DEAD skips lerp; damping-only decay → 2.7× farther corpse launches |
+| `design/gdd/movement.md` | Movement | Rule 6 — corpse physics unconstrained for comedy | DEAD skips lerp; damping-only decay → ~4× farther corpse launches (measured) |
 | `design/gdd/weapons.md` | Weapons | Pillar 2 — per-weapon knockback must feel different | No hard clamp: shove distance ∝ impulse magnitude (≈ J/16 live) |
 | `design/gdd/combat-hit-detection.md` | Combat | Knockback dispatch via H&D accumulate → Movement consume | Contract unchanged; only decay envelope semantics updated |
 

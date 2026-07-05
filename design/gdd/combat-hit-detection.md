@@ -144,7 +144,7 @@ func detonate(C: Vector2, R: float, D_max: int, D_min: int, K_max: float, K_min:
         if stickman.is_alive():
             Combat.dispatch_hit_aoe(self, stickman, damage, knockback)  # → apply_damage(BODY) + reactions
         else:
-            stickman.movement.apply_external_impulse(knockback)  # corpse-only path (Movement Rule 10 / Option C)
+            stickman.apply_external_impulse(knockback)  # corpse-only path — 1-arg method on the stickman body (Movement Rule 10 / Option C)
 ```
 
 Notes:
@@ -592,7 +592,7 @@ Combat is mostly a wiring system — most "feel" knobs live in the systems Comba
 
 | Knob | Type | Default | Safe Range | What changes if too low | What changes if too high |
 |---|---|---|---|---|---|
-| `HEAD_KNOCKBACK_SCALAR` | float | **1.5** | 1.0–2.0 | 1.0: head and body knockback identical — head distinguished only by damage (could feel indistinct in playtest) | >2.0: head hits launch targets out of arena boundaries; F4 cap doesn't apply (V_MAX is in Movement, not Combat) |
+| `HEAD_KNOCKBACK_SCALAR` | float | **1.5** | 1.0–2.0 | 1.0: head and body knockback identical — head distinguished only by damage (could feel indistinct in playtest) | >2.0: head-hit shove grows past the readable envelope (no hard clamp exists per ADR-0001 — live shove ≈ J/20, walls bound the arena) |
 | `HEAD_HITBOX_RADIUS` | int (px) | **15** | 10–20 | <10: headshots nearly impossible at oblique angles | >20: headshots too easy (= sprite size); skill axis collapses |
 | `BODY_HITBOX_WIDTH` | int (px) | **50** | 40–60 | <40: body hits feel "thin," players miss obvious connections | >60: hitbox extends past silhouette, "lucky" hits |
 | `BODY_HITBOX_HEIGHT` | int (px) | **70** | 60–80 | <60: feet/lower-body hits not detected | >80: hits register too far from sprite edge |
@@ -619,10 +619,10 @@ Combat is mostly a wiring system — most "feel" knobs live in the systems Comba
 
 ### Knob Interactions
 
-- **`HEAD_KNOCKBACK_SCALAR` × per-weapon `base_knockback`** (Weapons GDD data): the actual head-hit knockback is the product. If a weapon's `base_knockback` is high (e.g., 1500), a 1.5× head scalar = 2250 px/s, which exceeds Movement's V_MAX cap (400 px/s in ACTIVE state) but lands in DEAD state with no cap. Edge case: a head-hit kills the target → Movement's V_MAX is lifted on the dead body → the corpse launches at full 2250 px/s. This is desired (Pillar 4 — kill is a physical event).
+- **`HEAD_KNOCKBACK_SCALAR` × per-weapon `base_knockback`** (Weapons GDD data): the actual head-hit knockback is the product. There is no hard clamp (ADR-0001): a 1.5× head scalar on `base_knockback = 1500` gives J = 2250 px/s → live shove ≈ J/20 ≈ 112 px (lerp + damping bleed the excess). Edge case: a head-hit kills the target → the lerp is skipped on the dead body → the corpse launches ≈ 4× farther (measured, Movement F3). This is desired (Pillar 4 — kill is a physical event).
 - **`HEAD_HITBOX_RADIUS` × `BODY_HITBOX_HEIGHT`**: the head hitbox sits ~20 px above body center; if body hitbox extends too high (>80 px), the body shape covers the head region, and tie-breaks become more frequent. Keep height ≤ 80 to maintain head-vs-body distinction.
 - **`WOBBLE_SPIKE_BODY_PEAK` × shader's safe range** (per Crayon Wobble Shader GDD): peak above 4.0 → undefined behavior. Combat clamps via `min(peak, 4.0)` defensively at the call site.
-- **AOE knockback magnitudes (Weapons-owned) × `Movement.V_MAX`**: AOE knockback can exceed Movement's ACTIVE cap (400 px/s); Movement clamps in ACTIVE state. Bomb-launched live target slows; bomb-launched dead body uncapped. Documented in E5.
+- **AOE knockback magnitudes (Weapons-owned) × Movement's knockback envelope**: there is no hard clamp (ADR-0001) — AOE knockback above MOVE_SPEED decays geometrically on live targets (shove ≈ J/20, Movement F3); bomb-launched dead bodies keep the full impulse under damping only (≈ 4× farther, measured). Documented in E5.
 
 ### Tuning Workflow
 
@@ -747,7 +747,7 @@ Test location: `tests/integration/combat/`
 
 ### H4 — Friend-or-Foe (Integration, BLOCKING)
 
-- **AC-FF-01 — Self-damage from own bomb**: GIVEN player throws bomb that detonates within radius of player's RigidBody2D, WHEN AOE enumerates, THEN player is in result set; `apply_damage(player, ...)` fires AND `Movement.apply_external_impulse(player, ...)` fires.
+- **AC-FF-01 — Self-damage from own bomb**: GIVEN player throws bomb that detonates within radius of player's RigidBody2D, WHEN AOE enumerates, THEN player is in result set; `apply_damage(player, ...)` fires AND `player.apply_external_impulse(...)` fires.
 - **AC-FF-02 — Bot-bot damage**: GIVEN a bot's bomb detonates near other bots, WHEN AOE enumerates, THEN every live bot in radius receives apply_damage. No team check.
 
 ### H5 — Edge Cases (Logic, BLOCKING)

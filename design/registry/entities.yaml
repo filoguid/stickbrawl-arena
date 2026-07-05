@@ -198,7 +198,7 @@ formulas:
       - mass
     output_range: ["converges toward MOVE_SPEED via lerp in ACTIVE state", "unbounded in DEAD state (damping-only decay)"]
     expression: "v(t+dt) ≈ lerp( (v(t) + J) * (1 - linear_damp * dt), desired_velocity, min(STEERING_STRENGTH * dt, 1) )"
-    notes: "Movement F3 — DOCUMENTATION ONLY (revised per ADR-0001). Reading: knockback adds first, damping attenuates, lerp pulls ~16.7%/frame toward input target. Live shove distance MEASURED ≈ J/20 px at defaults (2026-07-05 validation run: 0.79x of continuous J/(K+damp), linear scaling confirmed); corpse ≈ J/6 predicted (lerp skipped in DEAD, not yet measured)."
+    notes: "Movement F3 — DOCUMENTATION ONLY (revised per ADR-0001). Reading: knockback adds first, damping attenuates, lerp pulls ~16.7%/frame toward input target. NOTE: this order is the mathematical decomposition of one solver step, not the script execution order (guard -> lerp -> impulse, Movement Rule 2b). Live shove distance MEASURED ≈ J/20 px at defaults (2026-07-05 validation run: 0.79x of continuous J/(K+damp), valid only at defaults, linear scaling confirmed); corpse MEASURED ≈ 0.87 x J/6 (combat-vertical-slice 2026-07-05: 102-153 px launches) -> live/corpse differential ≈ 4x MEASURED. All envelopes assume mass = 1.0 (LOCKED, delta-v = J/mass)."
     added: 2026-05-10
     revised: 2026-07-05
 
@@ -622,9 +622,9 @@ constants:
       # Future: design/gdd/combat.md (knockback magnitudes scale against this)
     value: 1.0
     unit: godot_rigidbody_mass_units
-    notes: "Default RigidBody2D.mass. Range 0.5-2.0. Doubling halves velocity response to same impulse. Recommend keeping at 1.0 in MVP — Combat tunes around it."
+    notes: "LOCKED at 1.0 (CD ruling 2026-07-05 — not a tuning knob). Enforces the game-concept.md anti-pillar 'Combat balance must stay flat across all players'. delta-v = J/mass (Movement F2): any change rescales every knockback envelope (J/20 live, 0.87xJ/6 corpse) and the whole weapon roster. Unlocking requires a Movement GDD revision."
     added: 2026-05-10
-    revised: ""
+    revised: 2026-07-05
 
   - name: movement_capsule_width
     status: active
@@ -884,7 +884,7 @@ constants:
     referenced_by: [design/gdd/weapons.md, design/gdd/combat-hit-detection.md]
     value: 160
     unit: pixels
-    notes: "Bomb AOE radius (R parameter for Combat F2/F3 falloff). ~12% arena width. Catches multiple stickmen if clustered, escape-able from any starting position within R at V_MAX=400."
+    notes: "Bomb AOE radius (R parameter for Combat F2/F3 falloff). ~12% arena width. Catches multiple stickmen if clustered, escape-able from any starting position within R at MOVE_SPEED=400 (≈440 px effective clearance in the 1.2s fuse — lerp convergence from rest, Movement F1)."
     added: 2026-05-10
 
   - name: weapon_bomb_d_max
@@ -911,7 +911,7 @@ constants:
     referenced_by: [design/gdd/weapons.md, design/gdd/combat-hit-detection.md]
     value: 2400
     unit: pixels_per_second
-    notes: "Bomb max knockback at center. Travel = 400 px (31% arena width). Dead stickmen (no V_MAX cap per Movement) launch at full impulse."
+    notes: "Bomb max knockback at center. Live shove ≈ J/20 ≈ 120 px (measured, Movement F3); corpse travel ≈ 0.87 x J/6 ≈ 350 px measured basis (~27% arena width). No hard clamp per ADR-0001 — dead stickmen launch under damping only (≈ 4x live, measured)."
     added: 2026-05-10
 
   - name: weapon_bomb_k_min
@@ -920,7 +920,7 @@ constants:
     referenced_by: [design/gdd/weapons.md, design/gdd/combat-hit-detection.md]
     value: 600
     unit: pixels_per_second
-    notes: "Bomb min knockback at edge. Positional disruption, not a launch. Travel = 100 px."
+    notes: "Bomb min knockback at edge. Positional disruption, not a launch. Live shove ≈ 30 px (J/20); corpse ≈ 87 px (0.87 x J/6, measured basis)."
     added: 2026-05-10
 
   - name: weapon_bomb_fuse_delay
@@ -929,7 +929,7 @@ constants:
     referenced_by: [design/gdd/weapons.md]
     value: 1.2
     unit: seconds_scaled_time
-    notes: "Bomb fuse duration after landing. Range 0.8-2.0. Counter-play window: V_MAX=400 × 1.2s = 480 px clearance from any starting position within R=160 px."
+    notes: "Bomb fuse duration after landing. Range 0.8-2.0. Counter-play window: MOVE_SPEED=400 x 1.2s ≈ 440 px effective clearance (lerp convergence from rest costs ~0.1s-equivalent, Movement F1) from any starting position within R=160 px."
     added: 2026-05-10
 
   - name: weapon_bomb_throw_speed
@@ -938,7 +938,7 @@ constants:
     referenced_by: [design/gdd/weapons.md]
     value: 480
     unit: pixels_per_second
-    notes: "Bomb throw initial velocity. Slightly above V_MAX=400 so thrown bomb crosses arena meaningfully. No bounce on wall (restitution=0)."
+    notes: "Bomb throw initial velocity. Slightly above MOVE_SPEED=400 so thrown bomb crosses arena meaningfully. No bounce on wall (restitution=0)."
     added: 2026-05-10
 
   - name: weapon_banana_base_damage
@@ -956,7 +956,7 @@ constants:
     referenced_by: [design/gdd/weapons.md]
     value: 1600
     unit: pixels_per_second
-    notes: "Banana direct-hit knockback. Heavy — second highest in roster after Bomb K_max. HEAD = 1600 × 1.5 = 2400 → 400 px travel."
+    notes: "Banana direct-hit knockback. Heavy — second highest in roster after Bomb K_max. HEAD = 1600 x 1.5 = 2400 → live shove ≈ 120 px (J/20, measured); if the hit kills, corpse ≈ 350 px (0.87 x J/6, measured basis)."
     added: 2026-05-10
 
   - name: weapon_banana_knockback_slip
@@ -974,7 +974,7 @@ constants:
     referenced_by: [design/gdd/weapons.md]
     value: 400
     unit: pixels_per_second
-    notes: "Banana throw velocity = V_MAX. Slow enough to feel funny, fast enough to connect."
+    notes: "Banana throw velocity = MOVE_SPEED. Slow enough to feel funny, fast enough to connect."
     added: 2026-05-10
 
   - name: weapon_banana_projectile_max_distance

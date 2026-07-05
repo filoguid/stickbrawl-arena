@@ -1,102 +1,114 @@
 # Active Session State
 
-*Last updated: 2026-07-05*
+*Last updated: 2026-07-05 (post-FIX-NOW session)*
 
 ## Current Task
-**Movement GDD re-review DONE (2026-07-05, full depth: 6 adversarial specialists + CD synthesis) → NEEDS REVISION: core physics APPROVED unanimously, 16 FIX-NOW surrounding edits.** NEXT (fresh session): apply the 16 fixes per the CD classification table (in the review log + handoff), then re-review confirms. The other 4 GDD reviews follow.
+**All 16 FIX-NOW items from the Movement re-review APPLIED (2026-07-05).** NEXT: run
+`/design-review design/gdd/movement.md --depth lean` as the re-check (verify the 16 are closed
+→ systems-index #9 → Approved). Then the other 4 design-reviews (arena / combat / weapons / RSM),
+then `/prototype full-round`.
 
-- **2026-07-05 re-review verdict detail**: see `design/gdd/reviews/movement-review-log.md` (newest entry) for the full summary. Headlines: apply_external_impulse contract broken 3 ways across movement/combat/weapons GDDs (runtime break on the Pillar-4 corpse-launch path); contact_monitor/max_contacts_reported missing → F5 body-thud dead code, never prototyped; 3 inconsistent live/corpse multipliers → reconcile to measured 4×; CD ruling: Lock mass=1.0; OQ-9 reframe to "MECHANISM RESOLVED, Pillar-2 spectacle OPEN gate"; chase-absorption formal edge case; AC repairs (P02/P03/F12/F05-VQ01/bucketing). 8 GATEs attached to milestones (uncapped perf sweep + integrated-GPU smoke = blocking to close Movement impl epic; F5 wiring Week 2; chase-absorption balance ruling → Combat/Bot-AI; Pillar-2 spectacle → full-round playtest). 6 proposals DEFERRED (anti scope-creep).
+### What was applied this session (source: handoff-2026-07-05.md FIX-NOW list)
+1. `apply_external_impulse` contract reconciled — **canonical: 1-arg method ON the stickman body**
+   (`stickman.apply_external_impulse(J)`, prototype precedent). Fixed combat-hit-detection.md:147
+   (child-node form), weapons.md ~128/352/526 + AC-WN-04/AC-CE-09/E15 (2-arg forms), AC-FF-01.
+   Movement Shared Resources now states the contract explicitly.
+2. `contact_monitor = true` + `max_contacts_reported = 4` (1 wall + 3 stickmen) added to Rule 1 +
+   Locked table + registry candidates; F5 dependency noted.
+3. Single live/corpse multiplier: **4× measured (combat-vertical-slice)** everywhere; corpse =
+   0.87 × J/6 measured; 2.7×/3.3× eliminated from movement.md + ADR-0001 + entities.yaml.
+4. `mass = 1.0` **Locked** (removed from Tuning Knobs; Locked table cites the flat-combat-balance
+   anti-pillar; Δv = J/mass noted in F2; registry updated).
+5. weapons.md V_MAX → MOVE_SPEED (L91/129/139); L645-646 rewritten on the no-clamp model
+   (escape ≈ 440 px effective, live J/20 / corpse 4×). Same-class stale cap reasoning ALSO fixed in
+   combat-hit-detection.md (595/622/625) and entities.yaml bomb/banana notes (not in the original 16
+   — flagged during verification, same defect class).
+6. OQ-9 reformulated: "MECHANISM RESOLVED — Pillar-2 spectacle is an OPEN validation gate"
+   (movement.md OQ table + Rule 7 + F3 + ADR Validation Criteria).
+7. New **E16 chase-absorption** edge case (21–26 px vs ~35 standing, −30/40%; intentional physics;
+   balance ruling deferred to Combat/Bot-AI; no mechanical mitigation — Rule 7).
+8. **Rule 2b**: canonical `_physics_process` order (guard → lerp ACTIVE-only → knockback).
+9. Solver-lag note (velocity write in `_physics_process` = 1 step behind solver) in Rule 2b + ADR;
+   E1/E2/AC-M-F08/F09 reworded as regression-over-evidence, not guarantees.
+10. AC-M-P02 → ADVISORY dedicated perf-runner with p50/p95; AC-M-P03 → static check BLOCKING +
+    profile ADVISORY; AC-M-F12 isolation clause (bare scene, no walls in 2000 px, zero input).
+11. Harness re-bucket: every H1/H3 AC tagged [pure logic] / [sim] / [static analysis]; [sim] =
+    scene_runner + PhysicsServer2D + simulate_frames(n); blanket "never create_timer" note;
+    Story Classification table updated.
+12. AC-M-F05 bound derived from tuning (ln(80)/16.1 ≈ 0.27s, 0.5s = 2× margin) + stratification vs
+    VQ01 (1.5s tuning-independent feel ceiling) explained; AC-M-VQ02 → ≥ 60 px from the legibility
+    principle (1 body width), with "raise J, don't lower threshold" note.
+13. F3: neutral-input worked example added; general form 0.79·J/(K+damp) with "valid only at
+    defaults" caveat; math-order ≠ execution-order note.
+14. F1 frame-2 damping parenthetical fixed (pure-lerp figures, pointer to F3).
+15. damp_mode documented: COMBINE sums project default 0.1 + body 6.0 → effective 6.1; full config
+    in Rule 5 + Locked table.
+16. Rule 10 vestigial subscribe-prose removed (direct-call per OQ-6, now marked Resolved).
 
-- **2026-07-05 combat-vertical-slice VERDICT — PROCEED**: pacing playtest-approved ("il ritmo è buono"); headshot reward works (player learned deliberate 2-hit kills); **A/B swing aiming settled: COMMITTED wins** (tracking dilutes precision, perceptually invisible at 0.28s — tested & rejected, note added to weapons.md Rule 4); corpse envelope confirmed 3× (~0.87× of J/6, 153 px @ J=1050); live/corpse differential ≈ 4×; 120 fps in combat; zero bugs. **Residual (not physics)**: corpse-launch *drama* inconclusive at placeholder fidelity ("non saprei") → Pillar-2 spectacle sign-off deferred to full-round playtest with SFX/VFX/shake (Audio/VFX/Camera note in REPORT). ADR-0001 Alt 3 fallback NOT triggered. Movement OQ-9 → RESOLVED.
+## GATE Register (from re-review 2026-07-05 — to be attached to sprint/milestone plans when they exist)
+| # | Gate | Blocking what | When |
+|---|---|---|---|
+| G1 | Perf sweep V-Sync OFF (real headroom + explain the exact-60fps anomaly) | **Movement implementation epic close** | before epic Done |
+| G2 | Smoke test on integrated GPU (all evidence so far is RTX 4050; min-spec is integrated) | Movement epic confidence | Week 2 |
+| G3 | Frame-budget allocation across systems (0.05ms/stickman is invented) | perf ACs (AC-M-P02) become meaningful | producer/tech-director, before perf ACs count |
+| G4 | F5 body-thud wiring + validation with placeholder SFX | F5 / AC coverage | Week 2 |
+| G5 | Velocity-source API spec for F5 (`body_entered` has no contact data → `_integrate_forces` or `linear_velocity.length()` approximation) | F5 wiring | with G4 |
+| G6 | Chase-absorption balance ruling (E16 — always-advance dominant-strategy risk) | Combat/Weapons tuning + Bot AI design | Bot-AI GDD / Week 2-3 tuning |
+| G7 | Pillar-2 spectacle sign-off (corpse-launch drama) | OQ-9 closure | full-round playtest with SFX/VFX/shake |
+| G8 | 3rd-party knockback legibility in a 4-stickman melee | Pillar 1 validation | full-round playtest |
 
-- **2026-07-05 combat-vertical-slice** (`prototypes/combat-vertical-slice/`): Mocio vs 1 chaser bot through the full designed chain (Combat → H&D apply_damage → pending_knockback → Movement consume, ADR-0001 lerp). Headless auto-test PASS: 5 body hits = kill exact; headshot path verified (50 dmg, kb 1050); **first corpse-launch measurement: 102 px @ J=700 (~0.87× of J/6)**; corpse/live differential ≈ 4×. Emergent finding: chasing targets absorb knockback faster (steering fights the shove) — document in Combat GDD. Godot gotcha: `linear_velocity` stale in the impulse frame; freeze-teleport fails inside physics step (E11 works from idle only). Protocol: `HOW_TO_RUN.md`; results table: `REPORT.md`.
+### DEFERRED (6, anti scope-creep — registered, no action)
+AC-M-F15 counter-steer test (recommended), `docs/engine-reference/godot/modules/physics-2d.md`,
+formal min-spec protocol, dedicated perf-runner build-out, "Jolt is 3D-only" source citation in ADR
+(downgraded MEDIUM), browser-throttling/rAF/RSM focus_exited reconciliation.
 
-## Status
-- **2026-07-05 Movement GDD revision (resumed from handoff-2026-05-17)**:
-  - **F1 → velocity-lerp model** (`linear_velocity.lerp(desired, min(K·delta,1))`, K=10 range 8–15, prototype-validated). Rules 2/3/5/7, F1/F3 rewritten; DEAD skips lerp entirely.
-  - **F4 hard cap REMOVED** (ADR-0001): redundant under lerp, destroyed Pillar 2 knockback differentiation. Live shove ≈ J/16 px, corpse ≈ J/6 (2.7× farther). AC-M-F11/F12 rewritten.
-  - **`gravity_scale=0.0`** added (Rule 1 + Locked + registry + new AC-M-F13); freeze-teleport pattern documented (E11).
-  - Recommended fixes: bidirectional notes (Combat/RSM verified), F2 range →2400, Rule 9 layer-5 forward-ref, F3 rewrite.
-  - OQ-3/OQ-8 resolved; OQ-1 partial; **NEW OQ-9** (knockback envelope vs Pillar 2 — validate in combat-vertical-slice, fallback = ADR-0001 Alt 3) + **NEW OQ-10** (PhysicsBody2D-child rendering issue on Compatibility/NVIDIA — prototype used sibling visual; blocks scene-structure ADR; NOT in REPORT.md, found in stickman.gd comments).
-  - Registry updated (steering formula, K=700→10, max_speed semantics, +movement_gravity_scale). systems-index #9 → "Revised (pending re-review)". ADR log in technical-preferences updated.
-- **2026-05-17**: `prototypes/movement-arena/` run + observed in Godot 4.6.2.stable editor AND Chrome HTML5 export. Both 120 fps V-Sync-capped, 0 NaN, 0 clipping, all 6 interaction tests (WASD/SPACE/R/N/walls/inter-stickman) PASS. `REPORT.md` filled with full observations + lessons learned. Recommendation: **PROCEED**.
-- **2026-05-17 `/consistency-check`**: verdict CONFLICTS FOUND (1) → RESOLVED. Registry 100% in sync with GDDs (0 stale entries). Only issue was an internal `weapons.md` typo (Slingshot headshot prose said 62 HP in 2 spots; all tables/ACs + registry say 63). Fixed `weapons.md:103` + `:252` (62→63, 38→37 HP remaining). 2 optional NOTES not actioned: RSM 68 vs 67.5s Round-3 display rounding; Combat OQ-COM-01 carries stale "first-processed wins" fallback vs RSM's final DRAW resolution.
-- **Movement GDD F1 bug CONFIRMED by prototype** — `STEERING_STRENGTH=700` + `apply_central_force` overshoots; production must use `linear_velocity.lerp(desired, alpha)` pattern with `STEERING_STRENGTH=10` (validated). Movement GDD Section D Formula 1 + Tuning Knobs section need rewrite during `/design-review`.
-- **Movement GDD Rule 1** missing `gravity_scale=0.0`; **reset/teleport pattern** (`freeze=true → set pos → call_deferred unfreeze`) needs documentation in Movement or Stickman Spawning GDD.
-- **Web Export Templates**: in-engine mirror fetch failed ("Non ci sono mirror disponibili" on Francesco's network). Workaround: manual download `Godot_v4.6.2-stable_export_templates.tpz` from GitHub release + "Installa da file". Document in `/prototype` skill for future agents.
-- **Web export path default** dumped artifacts into prototype root (not `build_html5/`). Future `/prototype` scaffolding should default the export path to a subdirectory.
-- **Handoff 2026-05-16 Finding "FPS 30-60 on RTX 4050"** NOT reproduced this session. Demoted from Priority 2 blocker to background curiosity. Recommend uncapped-FPS sweep before adding Combat load.
-- **Firefox not tested** — accepted risk; Chrome pass deemed representative. Schedule Firefox regression before Polish phase.
-- Previous status retained for reference:
-  - Arena / Map Loader, Movement, Combat / Hit Detection, Weapons GDDs: row #8/#9/#10/#13 = "Designed (pending review)".
-  - **Round State Machine GDD complete 2026-05-10** at `design/gdd/round-state-machine.md`. Registry: 12 new constants + 4 new formulas. Systems-index row #12 → "Designed (pending review)".
-  - Audio OQ-4 RESOLVED. 2 NEW Audio catalog entries pending (`weap_banana_hit`, `weap_banana_slip`).
-  - Consistency-check 2026-05-10: PASS after Arena. 4 GDDs added since (Movement + Combat + Weapons + RSM) — FRESH check still required.
-  - Strategic decision: **prototype-driven path** = first prototype VALIDATED.
+## Files Modified This Session (2026-07-05, post-fix — uncommitted until fix-commit)
+- `design/gdd/movement.md` — fixes 2,3,4,6,7,8,9,10,11,12,13,14,15,16 + status header
+- `docs/architecture/adr-0001-stickman-locomotion-velocity-lerp.md` — fixes 3,6,9 + 1-arg note
+- `design/gdd/weapons.md` — fixes 1,5 (+ E15 2-arg form found in verification)
+- `design/gdd/combat-hit-detection.md` — fix 1 (:147, AC-FF-01) + stale V_MAX cap reasoning (595/622/625)
+- `design/registry/entities.yaml` — fixes 3,4 + stale V_MAX / J-6-travel notes in bomb/banana entries
+- `production/session-state/active.md` — this file
 
-## Files Modified This Session (2026-05-17)
-- `prototypes/movement-arena/REPORT.md` — every `[FILL AFTER RUNNING]` section filled. Verdict PROCEED documented. (committed 701b37e)
-- `.gitignore` — Godot Web export artifacts ignored. (committed 701b37e)
-- `design/gdd/weapons.md` — consistency-check fix: Slingshot headshot 62→63 HP (lines 103, 252). (uncommitted)
-- `production/session-state/active.md` — this file, updated to post-validation + post-consistency-check state.
-
-## Files Modified Previous Sessions (kept for context)
-- `CLAUDE.md` — Technology Stack populated (Godot 4.6, GDScript)
-- `.claude/docs/technical-preferences.md` — engine, input, naming, perf budgets, gdUnit4, Godot routing
-- `production/review-mode.txt` — `lean` (created in /start)
-- `design/gdd/game-concept.md` — full game concept document (Stickbrawl Arena)
-- `design/art/art-bible.md` — Visual Core sections 1-4 (Identity, Mood, Shape, Color)
-- `design/gdd/systems-index.md` — 24 systems decomposition with priority, dependencies, design order
-- 5 GDDs authored 2026-05-10..16 (arena-map-loader, movement, combat-hit-detection, weapons, round-state-machine)
-- `prototypes/movement-arena/` — created 2026-05-16, validated 2026-05-17
-
-## Key Decisions Made
+## Key Decisions Made (carried)
 - **Engine**: Godot 4.6 + GDScript, Web (browser) target on itch.io
-- **Visual direction**: Crayon Royale (felt-tip + notebook paper, "Draw it like you mean it, not like you practiced it")
-- **Player color reservation**: Mr. Sketch Pink `#E8829A`
-- **Legendary halo color**: Burnt Gold `#E89234` (distinct from Sunshine Yellow victory)
-- **Review mode**: Lean (directors at phase gates only)
-- **MVP scope**: 4 weeks, 19 systems with minimal implementation
-- **Highest risk**: Crayon Wobble Shader (custom shader, HTML5 export untested) — must prototype first
+- **Visual direction**: Crayon Royale (felt-tip + notebook paper)
+- **Review mode**: Lean (directors at phase gates only); the 2026-07-05 re-review ran full-depth
+  deliberately (independent eyes on same-session revision) — re-check only needs `--depth lean`
+- **ADR-0001** (Accepted): velocity-lerp locomotion, no hard clamp; **CD rulings**: mass=1.0 Locked;
+  perf-analyst MAJOR → NEEDS REVISION (measurement gap ≠ design defect → GATEs); chase-absorption =
+  documented edge case now, balance ruling later; committed swing confirmed by A/B
+- **MVP scope**: 4 weeks, 19 systems minimal; prototype-driven path
 
-## Strategic Direction (decided 2026-05-10)
-**Prototype-driven path** — invece di scrivere tutti i 12 GDD MVP rimanenti prima di toccare codice, autoriamo i ~4-5 GDD critici (Movement, Combat, Weapons) e prototipiamo in parallelo. Obiettivo: stickman che si muove in arena Crayon entro 1-2 settimane di code, scelte tecniche validate prima di committare alla full implementation.
+## Immediate Next (in order)
+1. **`/design-review design/gdd/movement.md --depth lean`** — re-check that the 16 FIX-NOW are
+   closed → flip systems-index #9 to Approved.
+2. **FRESH SESSIONS** ×4 (parallel OK) — `/design-review` for `arena-map-loader.md`,
+   `combat-hit-detection.md`, `weapons.md`, `round-state-machine.md` (Combat & Weapons now have
+   empirical numbers).
+3. **FRESH SESSION** — `/prototype full-round`: 4 stickmen + 4 weapons + Danger Zone + RSM lifecycle
+   (Pillar-2 spectacle gate G7/G8 evidence).
+4. Future GDD authoring (stickman-spawning, weapon-spawning, danger-zone, bot-ai, hud,
+   pre/post-round screens, stat-tracking, vfx) — for Vertical Slice.
 
-## Immediate Next (in order — fresh session recommended for each)
+## Open Questions (inherited, unchanged)
+- Arena GDD: OQ-1, OQ-2, OQ-5 · Shader GDD: OQ-2
+- Movement: OQ-2 (no-stun validation), OQ-4, OQ-5, OQ-7; **OQ-9 = mechanism resolved, spectacle gate
+  OPEN (G7)**
+- Combat: OQ-COM-02 (hitbox sizing), OQ-COM-09 (banana zero-damage), OQ-COM-01 stale-fallback note
 
-**`movement-arena` prototype validated (PROCEED). `/consistency-check` done. Next: GDD reviews.**
-
-1. ✅ **DONE 2026-05-17** — `/consistency-check`: CONFLICTS FOUND (1) → resolved (weapons.md 62→63 Slingshot-headshot typo). Registry clean, 0 stale. 2 optional notes deferred.
-2. ✅ **DONE 2026-07-05** — Movement GDD revised (all review findings) + **ADR-0001** (velocity-lerp locomotion, Accepted). Re-run `/design-review movement.md` to confirm and flip systems-index #9 back to approved.
-2b. ✅ **DONE 2026-07-05** — **ADR-0001 no-clamp validation run CONFIRMED** (editor, RTX 4050): linear differentiation 39/59/119 px (J=800/1200/2400), no runaway, feel unchanged. Measured live shove ≈ **J/20** (0.79× continuous — F3/ADR/registry updated). **OQ-10 RESOLVED: NOT reproduced** (child of RigidBody2D renders fine, driver 596.08) → scene-structure ADR unblocked with child-visual pattern. FPS note: stretches locked at exactly 60 (V-Sync halving from 120) — meets target, characterize in uncapped perf sweep. Evidence: REPORT.md addendum.
-3. **FRESH SESSIONS** ×4 (parallel OK — independent) — `/design-review` for `arena-map-loader.md`, `combat-hit-detection.md`, `weapons.md`, `round-state-machine.md`.
-4. **FRESH SESSION** — **`/prototype combat-vertical-slice`**: stickman + arena + Mocio (simplest weapon) + 1 bot. First combat-loop. Validates Combat tuning + Weapons numerics (5-hits-to-kill, headshot feel, knockback magnitude). Reuses movement-arena baseline.
-5. **FRESH SESSION** (after combat-vertical-slice) — **`/prototype full-round`**: 4 stickmen + 4 weapons + Danger Zone + RSM full lifecycle. Validates RSM tempo, Weapons rarity distribution, full pillar test.
-6. **Optional follow-ups** from REPORT.md lessons:
-   - Firefox regression test (30 min) — before Polish phase, not blocking
-   - Uncapped-FPS perf sweep (V-Sync = Disabled) — before adding Combat load
-   - `/prototype` skill improvement: default export path to `build_html5/`, document Web Export Templates manual install fallback
-7. **Future GDD authoring** (lower priority — for Vertical Slice, not first playable):
-   - `/design-system stickman-spawning` (system #11)
-   - `/design-system weapon-spawning` (system #14)
-   - `/design-system danger-zone` (system #15)
-   - `/design-system bot-ai` (system #16)
-   - `/design-system hud` (system #17)
-   - `/design-system pre-post-round-screens` (system #18)
-   - `/design-system stat-tracking` (system #19)
-   - `/design-system vfx-particles` (system #6)
-
-## Resume hint for next session
-Read this file + `prototypes/movement-arena/REPORT.md` (verdict PROCEED, full lessons learned). **11/19 MVP GDDs designed; first prototype validated; consistency-check PASS-after-fix.** Pick up at Immediate Next #2 (`/design-review movement.md` — highest priority due to confirmed F1 bug).
-
-## Open Questions (inherited)
-- From arena GDD: OQ-1 (per-`TileMapLayer` shared phase grey-box), OQ-2 (broken-arena fixtures vs test-only load path), OQ-5 (Jolt vs legacy Area2D signal timing)
-- From shader GDD: OQ-2 (TileMapLayer shared-phase visual review)
-- From Movement GDD: OQ-1 to OQ-8 — most blocking is OQ-2 (no-stun model validation) + OQ-3 (Web 4-stickman perf)
-- From Combat GDD: OQ-COM-01 to OQ-COM-10 — most blocking are OQ-COM-02 (hitbox sizing playtest), OQ-COM-09 (banana zero-damage path), OQ-COM-10 (Movement Rule 9 layer table extension cross-ref)
+## Gotchas (carried from handoff — still true)
+- `linear_velocity` is stale in the frame `apply_central_impulse` is called (server updates at end
+  of step) — guard ≥3 frames in any measurement
+- freeze-teleport does NOT work from inside the physics step (idle/_input only) — Stickman Spawning
+- `body_entered` needs `contact_monitor=true` + `max_contacts_reported>0` (now Locked in Rule 1)
+- `_physics_process` order between nodes = scene order (Combat dispatch may land before or after
+  the target's step in the same frame)
+- Godot 4.6.2: re-extract from `%USERPROFILE%\Downloads\Godot_v4.6.2-stable_win64.exe.zip` (the
+  scratchpad copy from the previous session is gone); use `_console.exe` to see prints
 
 <!-- STATUS -->
 Epic: Pre-production
 Feature: GDD review & revision
-Task: Movement GDD revised + ADR-0001 (lerp locomotion). Next: re-review movement, then 4 GDD reviews.
+Task: Movement 16 FIX-NOW applied — running lean re-check
 <!-- /STATUS -->
