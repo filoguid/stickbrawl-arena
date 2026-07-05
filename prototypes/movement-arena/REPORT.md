@@ -1,7 +1,7 @@
 # Prototype Report: Movement + Arena
 
 > **Status**: Authored 2026-05-10. Run + observation completed 2026-05-17. Verdict: **PROCEED**.
-> **Addendum 2026-07-05**: ADR-0001 no-clamp validation harness added — run PENDING (see bottom).
+> **Addendum 2026-07-05**: ADR-0001 no-clamp validation run COMPLETED — **ADR-0001 CONFIRMED** (see bottom). OQ-10 NOT reproduced.
 
 ## Hypothesis
 
@@ -196,21 +196,35 @@ feature extension — per prototype rules the findings feed the GDD/ADR):
   center; OQ-10 minimal repro (frozen RigidBody2D + child Polygon2D at 150,150).
 - Protocol: `HOW_TO_RUN.md` → "ADDENDUM 2026-07-05".
 
-**Results** (fill after running):
+**Results** (run 2026-07-05, Godot 4.6.2.stable editor, RTX 4050 Laptop, NVIDIA 596.08, Compatibility):
 
 | Check | Expected | Observed |
 |---|---|---|
-| Differentiation 800/1200/2400 visibly different | nudge → shove → launch | [FILL AFTER RUNNING] |
-| Measured displacement J=800 | ~50 px (±30%) | [FILL AFTER RUNNING] |
-| Measured displacement J=1200 | ~75 px (±30%) | [FILL AFTER RUNNING] |
-| Measured displacement J=2400 | ~150 px (±30%) | [FILL AFTER RUNNING] |
-| Chained key-3 hammering | bounded, settles, no runaway/NaN | [FILL AFTER RUNNING] |
-| WASD/stop/wall feel vs 2026-05-17 baseline | unchanged "all OK" | [FILL AFTER RUNNING] |
-| OQ-10: purple square (child of RigidBody2D) visible? | reproduces = MISSING | [FILL AFTER RUNNING] |
+| Differentiation 800/1200/2400 visibly different | nudge → shove → launch | ✅ user-confirmed distinct; scaling perfectly linear (39 × 1.5 ≈ 59, 39 × 3 ≈ 119) |
+| Measured displacement J=800 | ~50 px (±30%) | **39 px** (settle 18f / 0.30s) |
+| Measured displacement J=1200 | ~75 px (±30%) | **59 px** (settle 20f / 0.33s) |
+| Measured displacement J=2400 | ~150 px (±30%) | **119 px** (repeat: 113 px; settle 22f / 0.37s) |
+| Chained key-3 hammering | bounded, settles, no runaway/NaN | ✅ bounded, settles on its own, stays in arena |
+| WASD/stop/wall feel vs 2026-05-17 baseline | unchanged "all OK" | ✅ unchanged |
+| OQ-10: purple square (child of RigidBody2D) visible? | reproduces = MISSING | **VISIBLE → NOT reproduced** (child of RigidBody2D renders fine on same GPU/renderer, driver 596.08) |
 
-**Verdict**: [FILL AFTER RUNNING — CONFIRM ADR-0001 / RECONSIDER (fallback: ADR-0001
-Alternative 3, excess-preserving steering)]
+**Verdict**: **CONFIRM ADR-0001.** Linear differentiation restored (the F4 clamp's
+Pillar 2 damage is gone), no runaway under chained impulses, feel baseline intact.
 
-**Note**: this run does NOT answer OQ-9 (is J/16 dramatic *enough* for Pillar 2) —
-that needs weapons context and stays with `combat-vertical-slice`. This run answers
-"does the mechanism behave as ADR-0001 predicts".
+**Measured correction to the F3 rule of thumb**: all three measurements land at a
+consistent **0.79× of the continuous prediction** J/(K+damp). This is the expected
+discretization factor (per-frame retention 0.75 at 60Hz), not noise — the identical
+ratio across magnitudes *confirms* the decay model. Practical tuning formula for
+Combat: **live shove ≈ J/20 px** (J=800→~40, 1200→~60, 2400→~120). F3, ADR-0001 and
+the registry updated with the measured factor. Corpse path (predicted ≈ J/6) NOT
+measured — no DEAD state in this prototype; validate in `combat-vertical-slice`.
+
+**FPS observation (secondary)**: long stretches locked at exactly 60 fps
+(16.66 ms = half of the 120Hz V-Sync cap) alternating with 120 fps stretches.
+Same family as the 2026-05-16 "RTX 4050 oscillation" note — V-Sync halving or
+laptop power management. **Meets the 60 fps target throughout**; characterize in
+the planned uncapped (V-Sync off) perf sweep before Combat load.
+
+**Note**: this run does NOT answer OQ-9 (is the envelope dramatic *enough* for
+Pillar 2) — that needs weapons context and stays with `combat-vertical-slice`.
+This run answered "does the mechanism behave as ADR-0001 predicts": yes.

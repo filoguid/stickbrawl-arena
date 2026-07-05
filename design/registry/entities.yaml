@@ -198,7 +198,7 @@ formulas:
       - mass
     output_range: ["converges toward MOVE_SPEED via lerp in ACTIVE state", "unbounded in DEAD state (damping-only decay)"]
     expression: "v(t+dt) ≈ lerp( (v(t) + J) * (1 - linear_damp * dt), desired_velocity, min(STEERING_STRENGTH * dt, 1) )"
-    notes: "Movement F3 — DOCUMENTATION ONLY (revised per ADR-0001). Reading: knockback adds first, damping attenuates, lerp pulls ~16.7%/frame toward input target. Live shove distance ≈ J / (STEERING_STRENGTH + linear_damp) = J/16 px at defaults; corpse ≈ J/6 (lerp skipped in DEAD)."
+    notes: "Movement F3 — DOCUMENTATION ONLY (revised per ADR-0001). Reading: knockback adds first, damping attenuates, lerp pulls ~16.7%/frame toward input target. Live shove distance MEASURED ≈ J/20 px at defaults (2026-07-05 validation run: 0.79x of continuous J/(K+damp), linear scaling confirmed); corpse ≈ J/6 predicted (lerp skipped in DEAD, not yet measured)."
     added: 2026-05-10
     revised: 2026-07-05
 

@@ -154,8 +154,11 @@ STEERING_STRENGTH = 10.0    # 1/s lerp rate; alpha = min(K*delta, 1.0)
 - Teleports (spawn, reset) must use the freeze pattern:
   `freeze = true → set position/velocities → call_deferred(&"_unfreeze")`.
 - **Designer rule of thumb** for Combat knockback tuning: live-target shove distance
-  ≈ `J / (STEERING_STRENGTH + linear_damp)` ≈ J/16 px at defaults; corpse shove
-  ≈ `J / linear_damp` ≈ J/6 px (~2.7× farther — death launches read bigger, on purpose).
+  measured ≈ **J/20 px** at defaults (validation run 2026-07-05: 39/59/119 px for
+  J = 800/1200/2400 — a consistent 0.79× of the continuous approximation
+  `J / (STEERING_STRENGTH + linear_damp)`, i.e. the 60Hz discretization factor);
+  corpse shove ≈ `J / linear_damp` ≈ J/6 px predicted (~3.3× farther — death launches
+  read bigger, on purpose; corpse path not yet measured).
 
 ## Alternatives Considered
 
@@ -211,9 +214,9 @@ STEERING_STRENGTH = 10.0    # 1/s lerp rate; alpha = min(K*delta, 1.0)
 
 ### Negative
 
-- Live-target knockback displacement is modest (≈ J/16: 2400 px/s roster max → ~150 px). If
-  playtest wants "launched across the arena" for live targets, Combat must raise J values or
-  we fall back to Alternative 3 (tracked as Movement OQ-9)
+- Live-target knockback displacement is modest (measured ≈ J/20: 2400 px/s roster max →
+  ~120 px). If playtest wants "launched across the arena" for live targets, Combat must raise
+  J values or we fall back to Alternative 3 (tracked as Movement OQ-9)
 - Direct `linear_velocity` writes partially override solver state each frame — collision
   response quality relies on the write being *partial* (α < 1) and on 60Hz tick lock
 - Effective cruise speed sits slightly below `MOVE_SPEED` because damping opposes the lerp
@@ -259,6 +262,10 @@ unchanged so only F1's internals and F3's envelope math move.
 
 ## Validation Criteria
 
+- [x] **Addendum validation run 2026-07-05** (`movement-arena`, editor, RTX 4050): linear
+      differentiation confirmed (39/59/119 px for J = 800/1200/2400 — perfectly proportional),
+      no runaway under chained impulses, feel baseline unchanged, displacement a consistent
+      0.79× of the continuous prediction (→ tuning formula J/20). See REPORT.md addendum.
 - [ ] `combat-vertical-slice` prototype: live-target shove for the Mocio reads as a visible
       nudge and the bomb as a dramatic launch (Pillar 2 differentiation observable)
 - [ ] AC-M-F11 (input speed bounded by MOVE_SPEED) and AC-M-F12 (knockback NOT hard-clamped,
@@ -280,5 +287,6 @@ unchanged so only F1's internals and F3's envelope math move.
 
 - `prototypes/movement-arena/REPORT.md` — empirical validation (PROCEED, 2026-05-17)
 - `design/gdd/reviews/movement-review-log.md` — review that mandated this ADR (blocking items 1–2)
-- Future ADR: stickman scene structure (RigidBody2D + visual child vs sibling — blocked on the
-  PhysicsBody2D-child rendering investigation, Movement OQ-10)
+- Future ADR: stickman scene structure (RigidBody2D + visual child — unblocked 2026-07-05:
+  Movement OQ-10 resolved, child rendering NOT reproduced on current driver; sibling-sync
+  retained as documented fallback)

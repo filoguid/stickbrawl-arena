@@ -41,6 +41,14 @@ Resolves the 2026-05-17 review (3 blocking + 4 recommended). ADR-0001 created
   `movement_steering_strength` (700→10), `movement_max_speed` semantics, new
   `movement_gravity_scale`.
 
+**Validation run (same day, post-revision)**: ADR-0001 no-clamp mechanism CONFIRMED in
+`movement-arena` (editor, RTX 4050): linear differentiation 39/59/119 px for J=800/1200/2400,
+no runaway on chained impulses, feel baseline unchanged. Measured live shove ≈ J/20
+(0.79× of continuous prediction — 60Hz discretization); F3/ADR/registry updated with the
+measured factor. OQ-10 NOT reproduced (child of RigidBody2D renders on driver 596.08) →
+RESOLVED, Rule 1 child-visual structure viable. Evidence: `prototypes/movement-arena/REPORT.md`
+addendum.
+
 Verdict after revision: awaiting `/design-review` re-check → systems-index #9 set to
 "Revised (pending re-review)".
 
