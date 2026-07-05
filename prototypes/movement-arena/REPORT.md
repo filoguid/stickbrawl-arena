@@ -1,6 +1,6 @@
 # Prototype Report: Movement + Arena
 
-> **Status**: Authored 2026-05-10. Awaiting human run + observation. Sections marked `[FILL AFTER RUNNING]` need user input.
+> **Status**: Authored 2026-05-10. Run + observation completed 2026-05-17. Verdict: **PROCEED**.
 
 ## Hypothesis
 
@@ -36,49 +36,62 @@ The Movement GDD's tuning values (steering-force pattern with `MOVE_SPEED=400`, 
 
 ## Result
 
-**[FILL AFTER RUNNING — Open Godot 4.6, import `prototypes/movement-arena/project.godot`, press F5, play for 2-5 minutes, return here]**
+Run executed 2026-05-17 in Godot 4.6.2.stable editor + Chrome HTML5 export. Recommendation: **PROCEED** (details below).
 
 ### Editor (desktop) observations
 
-- FPS sustained: `[FILL]` (e.g., "60+ stable" or "drops to 45 with 4 stickmen")
-- WASD feel: `[FILL]` (e.g., "responsive, slight floatiness on release", "snappy / digital", "sluggish / ice-skating")
-- SPACE ragdoll feel: `[FILL]` (e.g., "tumbles ~1s and settles", "spins forever", "barely moves")
-- Wall collision: `[FILL]` (any clipping? plausible bounce?)
-- Stickman-stickman collision (with 4 bots active): `[FILL]`
-- TileMapLayer-stand-in floor wobble at intensity 0.6: `[FILL]` (alive / uncanny / too subtle)
+- FPS sustained: **120 stable** (V-Sync capped to 120 Hz monitor refresh, 8.33 ms/frame). Never observed drop, including during 4-stickman + SPACE impulse stress. The 30-60 fps oscillation reported in the prior handoff (2026-05-16) on the same RTX 4050 was NOT reproduced — possibly an intermittent editor-only artifact or environmental factor in the earlier session.
+- WASD feel: **responsive**, natural slide-to-stop. No floatiness or ice-skating reported. User assessment: "all OK".
+- SPACE ragdoll feel: **launch + tumble + settle** as intended. Visible impulse response.
+- Wall collision: **clean** — no clipping, no NaN explosions, plausible bounce.
+- Stickman-stickman collision (with 4 bots active): **clean** — plausible push, no overlap.
+- TileMapLayer-stand-in floor wobble at intensity 0.6: **alive** (visible-but-subtle). Reads correctly against the cream notebook background.
 
 ### Web (browser) observations
 
-- FPS in Chrome: `[FILL]`
-- FPS in Firefox: `[FILL]`
-- First-load time: `[FILL]`
-- Any visual glitches / shader compile stutters: `[FILL]`
+- FPS in Chrome: **120 stable** (1 stickman AND 4 stickmen — capped by V-Sync). No drop observed.
+- FPS in Firefox: **not tested** (deferred — Chrome pass deemed representative for Step 1 validation; recommend a Firefox regression test before declaring production-ready).
+- First-load time: **not measured** (no observable delay reported; user did not flag any first-load issue).
+- Any visual glitches / shader compile stutters: **none reported**.
 
 ### Tuning adjustments made (if any)
 
-| Knob | Default | Final | Reason for change |
+| Knob | Default (GDD) | Final (prototype) | Reason for change |
 |---|---|---|---|
-| `MOVE_SPEED` | 400 | `[FILL]` | `[FILL]` |
-| `STEERING_STRENGTH` | 700 | `[FILL]` | `[FILL]` |
-| `INITIAL_LINEAR_DAMP` | 6.0 | `[FILL]` | `[FILL]` |
-| `INITIAL_ANGULAR_DAMP` | 4.0 | `[FILL]` | `[FILL]` |
-| `FLOOR_WOBBLE_INTENSITY` | 0.6 | `[FILL]` | `[FILL]` |
+| `MOVE_SPEED` | 400 | 400 | no change |
+| `STEERING_STRENGTH` | 700 (GDD F1) | **10** (lerp model) | GDD value with `apply_central_force` semantics produces ~4666 px/s velocity change per frame at 60 Hz — body shoots off-screen in ~2 frames. Prototype code (`stickman.gd`) uses `linear_velocity.lerp(desired_velocity, alpha)` with `alpha = min(STEERING_STRENGTH * delta, 1.0)`. Movement GDD F1 **must be revised**. |
+| `INITIAL_LINEAR_DAMP` | 6.0 | 6.0 | no change |
+| `INITIAL_ANGULAR_DAMP` | 4.0 | 4.0 | no change |
+| `FLOOR_WOBBLE_INTENSITY` | 0.6 | 0.6 | no change — reads "alive" at this value |
 
 ## Metrics
 
-`[FILL AFTER RUNNING]`
+Captured 2026-05-17. V-Sync ENABLED throughout — frame time floor = monitor refresh period.
 
-- Editor frame time average: `[FILL ms]`
-- Web frame time average: `[FILL ms]`
-- Editor frame time worst case (during 4-stickman + impulse): `[FILL ms]`
-- Web frame time worst case: `[FILL ms]`
-- Reset count (R presses to recover from edge cases): `[FILL]`
-- Visible NaN/INF events: `[FILL]` (target: 0)
-- Wall-clipping events: `[FILL]` (target: 0)
+- Editor frame time average: **8.33 ms** (120 fps, V-Sync cap)
+- Web frame time average: **8.33 ms** (Chrome, 120 fps, V-Sync cap)
+- Editor frame time worst case (during 4-stickman + SPACE impulse): **8.33 ms** (no observed drop — never broke the cap)
+- Web frame time worst case (Chrome, 4 stickmen): **8.33 ms** (no observed drop)
+- Reset count (R presses): not tracked
+- Visible NaN/INF events: **0** ✓
+- Wall-clipping events: **0** ✓
 
-## Recommendation: [PROCEED / PIVOT / KILL]
+> **Caveat**: V-Sync is enabled, so headroom above 120 fps is invisible. Uncapped FPS would be a more rigorous stress test before adding Combat / Weapons / Bot AI systems. Recommend disabling V-Sync and re-running with 4 stickmen + SPACE during a follow-up perf sweep.
 
-**[FILL AFTER RUNNING]** — recommendation depends on the observations above.
+## Recommendation: **PROCEED**
+
+All four PROCEED criteria from the decision tree are met:
+
+1. **Feel ≥80% Stick Fight-like with at most minor tuning**: ✓ — user reported all six interaction tests (WASD, SPACE, R, N, walls, inter-stickman) as "all OK" with zero tuning iteration needed during the run.
+2. **FPS holds 55+ in browser with 4 stickmen**: ✓ (with caveat) — 120 fps V-Sync-capped sustained in Chrome with 4 stickmen. Headroom above the cap is not measured; see Metrics caveat.
+3. **No NaN/clipping bugs**: ✓ — 0 NaN events, 0 clipping events observed.
+4. **Floor wobble reads as "alive"**: ✓ — intensity 0.6 confirmed visually correct (subtle but visible).
+
+**Residual risks** (do not block PROCEED but must be tracked):
+
+- Movement GDD F1 formula is broken (see Tuning table). Production implementation MUST use the lerp pattern, not `apply_central_force` with `STEERING_STRENGTH=700`. Movement GDD must be revised in `/design-review`.
+- Firefox not tested this session — accept as known unknown; schedule Firefox regression test before Polish phase.
+- Uncapped FPS performance ceiling unknown (V-Sync was on). Schedule a follow-up perf sweep with V-Sync disabled + 4 stickmen + SPACE + Combat-equivalent load to find the real frame-time budget.
 
 ### Suggested decision tree
 
@@ -88,44 +101,77 @@ The Movement GDD's tuning values (steering-force pattern with `MOVE_SPEED=400`, 
 
 ## If Proceeding
 
-`[FILL AFTER RUNNING]` — what changes are needed for production:
+Required follow-up actions before production code begins:
 
-- Production Movement system implementation per Movement GDD Section C (with the validated tuning values from above)
-- Production Arena scene with real TileMapLayer + tile atlas (per Arena GDD Rule 9 asset constraints — 4px transparent border, 2px inter-tile padding)
-- Hand-drawn stickman art per Art Bible 3.1 (replacing the procedural placeholder sprites)
-- Architecture decisions (ADRs) needed:
-  - Stickman scene structure (RigidBody2D + Sprite2D child + hitbox children — confirmed by prototype to work)
-  - Shader material per-instance ownership pattern (`WobbleSprite.apply_to` helper — already validated)
-  - Steering-force vs alternative input-to-motion mapping (PROCEED locks steering-force)
-  - Collision layer assignments (Movement Rule 9 — 1=WORLD, 2=STICKMAN, 3=HAZARD, 4=PICKUP, 5=WEAPON_HITBOX per Combat extension)
+**Design corrections (blocking — must happen in `/design-review` of Movement GDD)**:
 
-Estimated production effort: 1 sprint (1-2 weeks) for core Movement + Arena minimal integration. Combat + Weapons integration follows separately.
+- Movement GDD **Section D Formula 1 MUST be revised**. Replace the `apply_central_force` model with the lerp pattern:
+  ```gdscript
+  var desired_velocity := input_vector * MOVE_SPEED
+  var alpha := minf(STEERING_STRENGTH * delta, 1.0)
+  linear_velocity = linear_velocity.lerp(desired_velocity, alpha)
+  ```
+  Rebase `STEERING_STRENGTH` semantics from "force multiplier" to "lerp alpha rate per second". Validated default range: **8-15** (prototype used 10).
+- Movement GDD **Rule 1 (Body Model) MUST add** explicit `gravity_scale = 0.0` on RigidBody2D. Top-down 2D requires it; Godot 4 default is 1.0 which causes the body to fall off-screen.
+- Movement GDD (or Stickman Spawning GDD when authored) **MUST document the reset/teleport pattern**: `freeze = true → global_position = X → linear_velocity = Vector2.ZERO → call_deferred(&"_unfreeze")`. Direct `global_position` assignment on an active RigidBody2D conflicts with the physics step.
+
+**Cross-GDD consistency**:
+
+- Weapons GDD narrative references to `STEERING_STRENGTH = 700` are now narratively stale but not formula inputs. No immediate action required, but flag in `/consistency-check`.
+
+**Production scope (after Movement GDD revised)**:
+
+- Production Movement system implementation per Movement GDD Section C (with revised F1)
+- Production Arena scene with real TileMapLayer + tile atlas (per Arena GDD Rule 9 asset constraints — 4 px transparent border, 2 px inter-tile padding)
+- Hand-drawn stickman art per Art Bible 3.1 (replacing the procedural Polygon2D placeholder)
+
+**Architecture decisions (ADRs) needed**:
+
+- Stickman scene structure (RigidBody2D + Polygon2D visual child + future hitbox children — confirmed working by prototype)
+- Shader material per-instance ownership pattern (`WobbleSprite.apply_to` helper — already validated)
+- **Lerp-based input-to-motion mapping** (PROCEED locks this approach, not steering-force)
+- Collision layer assignments (Movement Rule 9 — 1=WORLD, 2=STICKMAN, 3=HAZARD, 4=PICKUP, 5=WEAPON_HITBOX per Combat extension)
+
+**Follow-up validation**:
+
+- 30-minute Firefox regression test before Polish phase
+- Uncapped-FPS perf sweep with V-Sync disabled to measure real frame-time budget
+
+Estimated production effort: 1 sprint (1-2 weeks) for core Movement + Arena minimal integration after Movement GDD F1 revision. Combat + Weapons integration follows separately.
 
 ## If Pivoting
 
-`[FILL IF PIVOTING]`
+**N/A** — PROCEED recommended. Pivot directions retained below for future reference if a regression invalidates the PROCEED.
 
-Possible pivot directions:
-
-- **Use `CharacterBody2D` instead of `RigidBody2D`** for stickmen — less authentic ragdoll but more controllable feel. Loss: knockback compounds and ragdoll comedy. Gain: easier tuning.
-- **Drop steering-force, use direct velocity assignment**: `linear_velocity = input * MOVE_SPEED`. Loss: knockback fights input every frame, requires manual blending. Gain: snappier feel.
-- **Lower the 4-stickman target** — if Web can only hold 60fps with 2 stickmen, scope MVP to 1v1 instead of 1v3.
-- **Increase the wobble shader cost cap** — if shader is the bottleneck (not physics), reduce shader complexity (remove the `cos` term, simplify to single-axis displacement).
+- Use `CharacterBody2D` instead of `RigidBody2D` for stickmen — less authentic ragdoll, more controllable.
+- Drop steering-force, use direct velocity assignment: `linear_velocity = input * MOVE_SPEED`.
+- Lower the 4-stickman target — scope MVP to 1v1 if Web FPS regresses with Combat load.
+- Reduce wobble shader complexity (remove `cos` term, single-axis displacement) if shader becomes a bottleneck.
 
 ## If Killing
 
-`[FILL IF KILLING]`
-
-If Web cannot hold 60 fps with 4 RigidBody2D + the wobble shader at all: the entire game concept is on a Web target may need re-platforming (Steam-only? Native desktop only?). This is a Pillar-level decision — escalate to creative-director.
+**N/A** — PROCEED recommended. Kill criteria (re-platform off Web) would only apply if 4×RigidBody2D + wobble shader cannot hold 60 fps in Web — not observed this session.
 
 ## Lessons Learned
 
-`[FILL AFTER RUNNING]`
+Discoveries from the 2026-05-17 validation run that affect other systems / future work:
 
-Discoveries that affect other systems / future work — examples:
+1. **Movement GDD F1 bug CONFIRMED**. `STEERING_STRENGTH = 700` with `apply_central_force(steering)` overshoots massively at 60 Hz. Working alternative (used in `stickman.gd`): `linear_velocity.lerp(desired, alpha)` with `alpha = min(STEERING_STRENGTH * delta, 1.0)` and `STEERING_STRENGTH = 10`. Movement GDD Section D Formula 1 + Tuning Knobs section both need rewrite. Flag for `/design-review` as a blocking finding.
 
-- If steering-force tuning needs to be ≠ Movement GDD defaults: update `Tuning Knobs` section of Movement GDD with playtest-validated values, mark as "POST-PLAYTEST FINAL".
-- If wobble at floor intensity 0.6 looks too subtle: revise `arena_floor_wobble_intensity` constant in registry.
-- If Web FPS is tight even with 1 stickman: flag a `performance-analyst` consultation before adding Combat / Weapons systems.
-- If wall-collision feels too bouncy: revise `physics_material.bounce` in Movement Rule 5 from 0.2 to lower.
-- If the Polygon2D-floor stand-in produces visibly different wobble than a real TileMapLayer would: re-prototype with a real TileMap once tile atlas is authored.
+2. **Movement GDD Rule 1 missing `gravity_scale = 0.0`**. Without explicit override, the stickman falls 980 px/s². Add to Rule 1 (Body Model).
+
+3. **Reset/teleport pattern** (`freeze=true → set position → call_deferred unfreeze`) is non-obvious and was discovered during prototyping. Document in Movement GDD or Stickman Spawning GDD when authored.
+
+4. **RTX 4050 + Compatibility renderer + 4 RigidBody2D + 6 wobble-shader instances = 120 fps stable** (V-Sync capped). The 30-60 fps oscillation flagged in the 2026-05-16 handoff was not reproduced — likely an intermittent or environmental factor in the prior run. Recommend revisiting if regressions occur after Combat / Weapons load is added.
+
+5. **Web Export Templates for Godot 4.6.2 require manual install on this network**. The in-engine mirror fetch returned "Non ci sono mirror disponibili" (possibly firewall, DNS, or upstream issue). Workaround: download `Godot_v4.6.2-stable_export_templates.tpz` from the GitHub release manually and use "Installa da file". Document for future prototyper agents and `/prototype` skill.
+
+6. **Web export defaults to project root if path is not explicitly set to a subdirectory**. The first export produced `prototypes/movement-arena/Movement+Arena Prototype.{html,wasm,pck,js,...}` rather than a `build_html5/` subdirectory, polluting the prototype source. Recommend: `/prototype` skill should default the export path to `build_html5/index.html` and bake this into the prototype scaffolding template.
+
+7. **Polygon2D-based stand-in geometry** (floor, chalk rings, wall visuals, stickman body) all render correctly through the Crayon Wobble Shader in both Compatibility renderer and Chrome Web export. Visual identity holds. Real TileMapLayer + hand-drawn art tests deferred to production phase as planned.
+
+8. **V-Sync was enabled throughout this run** — true headroom above 120 fps is not measured. Recommended: a separate uncapped-FPS perf sweep (V-Sync = "Disabled" in Project Settings) before Combat / Weapons integration, to find the true frame-time budget for adding load.
+
+9. **Firefox not tested**. Chrome pass deemed representative for Step 1 (PROCEED gate). Schedule Firefox regression before Polish phase, since Firefox historically diverges from Chrome on shader compile timing and Wasm performance.
+
+10. **The `wobble_sprite.gd` helper** (`WobbleSprite.apply_to(node, intensity, phase_seed)`) successfully encapsulates the per-instance shader material ownership pattern. Promote to production as the canonical pattern in the upcoming Shader Material ADR.

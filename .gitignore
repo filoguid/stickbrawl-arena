@@ -42,6 +42,13 @@ export_presets.cfg
 # Uncomment if using Godot:
 # *.import
 
+# Godot Web/HTML5 export output (disposable build artifacts — never source)
+*.wasm
+*.pck
+build_html5/
+# Stray Web export that landed in the prototype root (see movement-arena REPORT lessons #6)
+prototypes/movement-arena/Movement+Arena Prototype.*
+
 # === Engine: Unity ===
 [Ll]ibrary/
 [Tt]emp/
