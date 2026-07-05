@@ -59,7 +59,7 @@
 ## Architecture Decisions Log
 
 <!-- Quick reference linking to full ADRs in docs/architecture/ -->
-- [No ADRs yet — use /architecture-decision to create one]
+- **ADR-0001** (2026-07-05, Accepted): Stickman locomotion — velocity-lerp steering (`linear_velocity.lerp(desired, min(K·delta, 1))`, K=10), no hard speed clamp. Replaces the broken steering-force model; prototype-validated. → `docs/architecture/adr-0001-stickman-locomotion-velocity-lerp.md`
 
 ## Engine Specialists
 

@@ -177,11 +177,12 @@ formulas:
       - linear_velocity
       - MOVE_SPEED
       - STEERING_STRENGTH
-    output_range: ["unbounded", "unbounded — typically [-2000, 2000] px/s² per axis"]
-    expression: "steering = ((input_vector * MOVE_SPEED) - linear_velocity) * STEERING_STRENGTH; apply_central_force(steering)"
-    notes: "Movement F1. Steering-force pattern. Time to converge to desired_velocity from rest ≈ 6-10 frames at default values (0.1-0.17s)."
+      - delta
+    output_range: ["0", "MOVE_SPEED px/s input-driven; knockback overspeed decays geometrically (no hard clamp)"]
+    expression: "alpha = min(STEERING_STRENGTH * delta, 1.0); linear_velocity = linear_velocity.lerp(input_vector * MOVE_SPEED, alpha)"
+    notes: "Movement F1 (revised per ADR-0001). Velocity-lerp steering, prototype-validated 2026-05-17. ACTIVE state only — skipped entirely in DEAD. Time to 90% of target ≈ 0.2s at K=10. Replaces the broken apply_central_force model (K·dt=11.7, non-convergent at 60Hz). Registry name retained for continuity."
     added: 2026-05-10
-    revised: ""
+    revised: 2026-07-05
 
   - name: movement_combined_velocity
     status: active
@@ -195,11 +196,11 @@ formulas:
       - dt
       - steering
       - mass
-    output_range: ["bounded by V_MAX in ACTIVE state", "unbounded in DEAD state"]
-    expression: "v(t+dt) = ( v(t) + J ) * (1 - linear_damp * dt) + (steering / mass) * dt"
-    notes: "Movement F3 — DOCUMENTATION ONLY. Godot's solver implements this implicitly. Reading: knockback adds first, damping attenuates both prior velocity AND knockback in same step, then steering corrects toward desired."
+    output_range: ["converges toward MOVE_SPEED via lerp in ACTIVE state", "unbounded in DEAD state (damping-only decay)"]
+    expression: "v(t+dt) ≈ lerp( (v(t) + J) * (1 - linear_damp * dt), desired_velocity, min(STEERING_STRENGTH * dt, 1) )"
+    notes: "Movement F3 — DOCUMENTATION ONLY (revised per ADR-0001). Reading: knockback adds first, damping attenuates, lerp pulls ~16.7%/frame toward input target. Live shove distance ≈ J / (STEERING_STRENGTH + linear_damp) = J/16 px at defaults; corpse ≈ J/6 (lerp skipped in DEAD)."
     added: 2026-05-10
-    revised: ""
+    revised: 2026-07-05
 
   - name: body_thud_audio_gate
     status: active
@@ -565,20 +566,20 @@ constants:
       # Future: design/gdd/bot-ai.md (pathfinding speed expectations), design/gdd/combat.md (knockback magnitude calibration)
     value: 400
     unit: pixels_per_second
-    notes: "V_MAX — speed cap in ACTIVE state. Range 240-600. PROVISIONAL until Sprint 1 Week 1 playtest. Cap is LIFTED in DEAD state."
+    notes: "MOVE_SPEED — target speed of the velocity lerp; soft speed bound in ACTIVE (no hard clamp per ADR-0001; knockback overspeed decays geometrically). DEAD state: lerp skipped, damping-only. Range 240-600. Prototype-validated 2026-05-17; final confirmation in Week-1 playtest."
     added: 2026-05-10
-    revised: ""
+    revised: 2026-07-05
 
   - name: movement_steering_strength
     status: active
     source: design/gdd/movement.md
     referenced_by:
       - design/gdd/movement.md
-    value: 700
-    unit: steering_force_coefficient
-    notes: "Stiffness of steering-force pattern (desired_velocity - linear_velocity) * STEERING_STRENGTH. Range 400-1500. Tunes 'how snappy' input feels. PROVISIONAL."
+    value: 10
+    unit: lerp_rate_per_second
+    notes: "Velocity-lerp rate K: alpha = min(K * delta, 1.0) (ADR-0001). Range 8-15, prototype-validated 2026-05-17 (5=sluggish, 10=responsive, 15=snappy, 25≈instant). Also sets live knockback envelope with linear_damp: shove ≈ J/(K+damp). Revised from 700 (broken force-model semantics)."
     added: 2026-05-10
-    revised: ""
+    revised: 2026-07-05
 
   - name: movement_linear_damp
     status: active
@@ -600,6 +601,17 @@ constants:
     unit: godot_angular_damp_units
     notes: "RigidBody2D angular_damp. Range 2.0-8.0. Tunes how long ragdoll spin lasts. lock_rotation = false. PROVISIONAL."
     added: 2026-05-10
+    revised: ""
+
+  - name: movement_gravity_scale
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+    value: 0.0
+    unit: godot_gravity_scale
+    notes: "LOCKED. Top-down 2D — Godot 4 default 1.0 applies 980 px/s² downward and drops the body off-screen (prototype-confirmed 2026-05-17). Set on stickman RigidBody2D scene root. Movement Rule 1 + AC-M-F13."
+    added: 2026-07-05
     revised: ""
 
   - name: movement_stickman_mass

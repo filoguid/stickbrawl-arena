@@ -4,6 +4,48 @@ Revision history for `design/gdd/movement.md`. Newest entry first.
 
 ---
 
+## Revision — 2026-07-05 — All findings resolved (pending re-review)
+
+Resolves the 2026-05-17 review (3 blocking + 4 recommended). ADR-0001 created
+(`docs/architecture/adr-0001-stickman-locomotion-velocity-lerp.md`) — Accepted.
+
+### Blocking items resolved
+1. **F1 rewritten to velocity-lerp model** (prototype-validated K=10, range 8–15).
+   Rule 2 rationale rewritten; worked examples corrected; Rule 3 ordering constraint added
+   (impulse AFTER lerp); Rule 5 reconciled (lerp/damp interaction, cruise-speed note);
+   Rule 7 feel window updated (~0.1–0.25s); DEAD state skips lerp entirely (Rule 2/E4).
+2. **F4 hard cap REMOVED** (ADR-0001, Alternative 2 rejected): redundant as safety under the
+   lerp (excess decays geometrically, no runaway) and destroyed weapon-knockback
+   differentiation (Pillar 2). Rule 6 rewritten as "soft convergence, no hard clamp".
+   `V_MAX` folded into `MOVE_SPEED`. AC-M-F11/F12 rewritten; AC-M-E01 updated.
+   Excess-preserving steering retained as designated fallback (new OQ-9, validated in
+   combat-vertical-slice).
+3. **`gravity_scale = 0.0` added** to Rule 1 + Locked table + registry
+   (`movement_gravity_scale`) + new AC-M-F13.
+
+### Recommended items resolved
+1. Bidirectional notes updated: Combat + RSM marked authored & verified (links confirmed).
+2. F3 rewritten for the lerp model; adds designer rule of thumb — live shove ≈ J/(K+damp)
+   = J/16 px, corpse ≈ J/6 (2.7× farther).
+3. F2/F3 knockback range aligned to ~2400 (bomb K_max, banana headshot).
+4. Rule 9: layer-5 (WEAPON_HITBOX) forward-ref to Combat Rule 10 added (resolves OQ-COM-10).
+
+### Also in this revision
+- E11: freeze→set→deferred-unfreeze teleport pattern documented (prototype lesson #3).
+- OQ-1 partially resolved, OQ-3 + OQ-8 resolved; new OQ-9 (knockback envelope vs Pillar 2)
+  and OQ-10 (PhysicsBody2D-child rendering issue found by prototype, undocumented in REPORT —
+  visual was a sibling synced manually; blocks stickman scene-structure ADR).
+- AC-M-F05 tightened (rest in 0.5s under lerp); AC-M-VQ02 recalibrated (1200 px/s → ≥70 px
+  live / ≥150 px corpse, per F3 envelope).
+- Registry: `movement_steering_force` + `movement_combined_velocity` expressions,
+  `movement_steering_strength` (700→10), `movement_max_speed` semantics, new
+  `movement_gravity_scale`.
+
+Verdict after revision: awaiting `/design-review` re-check → systems-index #9 set to
+"Revised (pending re-review)".
+
+---
+
 ## Review — 2026-05-17 — Verdict: NEEDS REVISION
 Scope signal: L
 Depth: Lean (single-session, no specialist agents)

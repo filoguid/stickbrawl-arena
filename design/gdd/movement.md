@@ -1,15 +1,15 @@
 # Movement (Ragdoll Physics)
 
-> **Status**: In Design
+> **Status**: In Design (revised 2026-07-05 — review blockers resolved, pending re-review)
 > **Author**: Francesco Guidieri + game-designer (orchestrator) + systems-designer + gameplay-programmer + technical-artist + art-director (specialists per section)
-> **Last Updated**: 2026-05-10
+> **Last Updated**: 2026-07-05 (physics model revised per ADR-0001 + prototype validation 2026-05-17)
 > **Implements Pillar**: Caos Leggibile (Pillar 1) — primary; Round Veloci, Decisioni Grosse (Pillar 3) — supporting
 > **System Layer**: Core Domain
 > **Priority Tier**: MVP
 
 ## Overview
 
-The **Movement (Ragdoll Physics)** system is the physics-driven motion layer for every stickman in Stickbrawl Arena. It reads movement intent from the **Input** system (player) or **Bot AI** (the 3 bots) — both expose the same `input_vector: Vector2` interface — and translates it into a steering force applied to a single `RigidBody2D` per stickman each `_physics_process` (60Hz). It also reads accumulated knockback from **Health & Damage** via `consume_knockback()` each frame and applies it as a one-shot impulse. There is no walking animation system: physics IS the animation, and the Crayon Wobble Shader is the squash/stretch. The same Movement node is used by both player and bots — only the input source differs. Mechanically, this is the system that makes the game feel like *Stick Fight: The Game*: a single capsule body per stickman, steering-force input, free physical rotation (full ragdoll spin), no artificial stun state, and physics-driven tumbling that reads as comedy because of the wobble shader and the proportional angular response.
+The **Movement (Ragdoll Physics)** system is the physics-driven motion layer for every stickman in Stickbrawl Arena. It reads movement intent from the **Input** system (player) or **Bot AI** (the 3 bots) — both expose the same `input_vector: Vector2` interface — and translates it into a per-frame velocity-lerp steering update on a single `RigidBody2D` per stickman each `_physics_process` (60Hz, per ADR-0001). It also reads accumulated knockback from **Health & Damage** via `consume_knockback()` each frame and applies it as a one-shot impulse. There is no walking animation system: physics IS the animation, and the Crayon Wobble Shader is the squash/stretch. The same Movement node is used by both player and bots — only the input source differs. Mechanically, this is the system that makes the game feel like *Stick Fight: The Game*: a single capsule body per stickman, velocity-steering input, free physical rotation (full ragdoll spin), no artificial stun state, and physics-driven tumbling that reads as comedy because of the wobble shader and the proportional angular response.
 
 ## Player Fantasy
 
@@ -33,7 +33,7 @@ This anchor sits alongside two tone framings used as voice anchors throughout th
 - **Pillar 1 (Caos Leggibile) — primary**: every motion event is readable. A stickman spinning at 400°/s after a mop-hit communicates "catastrophic knockback" in a way no animation could. The wobble shader makes the chaos read as native to the world (per Pillar 1's "physics chaos as native, not engine glitch").
 - **Pillar 4 (Vittoria Che Si Sente) — supporting**: the killing blow's tumble is the visible mechanism that makes "the win is a physical event" possible. The body broadcasts the result.
 - **Pillar 2 (Le Armi Sono il Dramma) — supporting**: weapons translate input into spectacle via Movement. A bomb's knockback launches a stickman differently than a mop's nudge — the differentiation lives here.
-- **Pillar 3 (Round Veloci, Decisioni Grosse) — supporting**: traversal speed (V_max ≈ 400 px/s) is calibrated to keep pace with the every-10-seconds decision cadence on a 1280×720 arena.
+- **Pillar 3 (Round Veloci, Decisioni Grosse) — supporting**: traversal speed (MOVE_SPEED = 400 px/s) is calibrated to keep pace with the every-10-seconds decision cadence on a 1280×720 arena.
 
 ### Design Test
 
@@ -49,30 +49,41 @@ If yes, the physics isn't pulling its weight. If no, we know the simulation is d
 
 Each stickman is a single `RigidBody2D` node with one `CapsuleShape2D` (~60×90 px). NOT a chain of joints — no `PinJoint2D` skeletal ragdoll in MVP. Stick Fight: The Game uses exactly this model: capsule physics body, sprite parented on top, "ragdoll feel" comes from rotation spin + velocity accumulation, not from articulated limbs. True skeletal ragdolls would multiply collision pair checks, risk jitter under high impulse, and offer no gameplay-meaningful improvement for top-down 2D. **V1 may consider articulated limbs; not MVP.**
 
-The visible stickman `Sprite2D` is a child of the `RigidBody2D`. The body rotates freely (Rule 4); the sprite rotates with it (one unified silhouette per Art Bible 3.1).
+**Body configuration (Locked)**: `gravity_scale = 0.0` — REQUIRED. This is a top-down 2D game: Godot 4's default `gravity_scale = 1.0` applies 980 px/s² downward and the body falls off-screen (prototype-confirmed 2026-05-17). Set on the stickman scene root; listed in the Locked tuning table.
 
-**Rule 2 — Movement Application: Steering-Force Pattern**
+The visible stickman `Sprite2D` is a child of the `RigidBody2D`. The body rotates freely (Rule 4); the sprite rotates with it (one unified silhouette per Art Bible 3.1). ⚠️ **Caveat (OQ-10)**: the `movement-arena` prototype found that children of `PhysicsBody2D` did not render under the Compatibility renderer on NVIDIA OpenGL (Godot 4.6.2) and worked around it with a *sibling* visual synced manually. This must be investigated before the production stickman scene structure is locked in an ADR.
 
-On each `_physics_process(delta)`:
+**Rule 2 — Movement Application: Velocity-Lerp Steering Pattern (Revised 2026-07-05, ADR-0001)**
+
+On each `_physics_process(delta)`, **ACTIVE state only**:
 
 ```gdscript
-var desired_velocity = input_vector * MOVE_SPEED   # input_vector ∈ [-1,1]² (Input or Bot AI)
-var steering = (desired_velocity - linear_velocity) * STEERING_STRENGTH
-apply_central_force(steering)
+var desired_velocity := input_vector * MOVE_SPEED   # input_vector ∈ [-1,1]² (Input or Bot AI)
+var alpha := minf(STEERING_STRENGTH * delta, 1.0)
+linear_velocity = linear_velocity.lerp(desired_velocity, alpha)
 ```
 
-This is the canonical Godot pattern for "physics body that obeys input". Rationale:
+> **Why the previous steering-force model was replaced**: the original
+> `apply_central_force((desired − current) × 700)` is the explicit-Euler integration of the
+> steering equation and diverges when `K·dt > 2`. At 60Hz, `K·dt = 700 × 0.0167 ≈ 11.7` —
+> Δv ≈ 3300 px/s in a single frame; the body shoots off-screen in ~2 frames. Confirmed and
+> fixed by the `movement-arena` prototype (2026-05-17), which validated the lerp model above
+> with `STEERING_STRENGTH = 10`. Full decision record: ADR-0001.
 
-- Direct `linear_velocity = …` snaps and cancels prior physics → kills the ragdoll feel and would fight knockback every frame.
-- `apply_central_impulse(input)` per frame is frame-rate-dependent and ice-skates → no correction force at rest.
-- `apply_central_force(input * drive)` integrates with damping but cannot maintain a target speed without retuning.
-- Steering-force `(desired - current) * stiffness` integrates smoothly, lets input AND knockback coexist additively in the same velocity space, and produces the "controlled-chaotic" feel reference. The player guides; physics drives.
+Rationale for the lerp (per ADR-0001):
 
-`STEERING_STRENGTH ≈ 700` puts time-to-target-speed at ~6–10 frames (0.1–0.17s) — responsive without snappy.
+- The lerp is the **unconditionally stable discrete integrator of the same steering intent**: `v += (desired − v) × min(K·dt, 1)` converges for any K and dt. Force-model and lerp express the same design ("velocity converges toward input intent"); only the lerp survives 60Hz integration at useful stiffness.
+- Full direct assignment (`linear_velocity = desired`) snaps and cancels knockback the same frame → kills the ragdoll feel. The lerp is a *partial* assignment (α ≈ 0.167/frame at defaults): a knockback impulse survives as a decaying envelope over ~0.1–0.25s instead of being erased (see F3, Rule 7). Input AND knockback still coexist in the same velocity space.
+- `apply_central_impulse(input)` per frame ice-skates (no correction at rest); pure drive force cannot hold a target speed without retuning. Both rejected, as before.
+- The player guides; physics drives — the "controlled-chaotic" feel is preserved (prototype user assessment: "all OK", zero tuning iterations needed).
+
+`STEERING_STRENGTH = 10` (unit: **lerp rate per second** — fraction of the velocity gap closed per frame ≈ K·dt) puts time-to-90%-of-target at ~12 frames (~0.2s) — responsive without snappy. Prototype-validated range 8–15 (5 = sluggish, 10 = responsive, 15 = snappy, 25 ≈ instant).
+
+In **DEAD state the lerp is skipped entirely** — NOT lerped toward zero (a corpse must not brake itself). Only damping and impulses affect a corpse (E4, Rule 6).
 
 **Rule 3 — Knockback Application: Single-Frame Impulse**
 
-On each `_physics_process`, after computing input steering:
+On each `_physics_process`, **after** the steering lerp (never before — the impulse must land un-attenuated on its first frame):
 
 ```gdscript
 var k = HealthDamage.consume_knockback(self)
@@ -92,25 +103,26 @@ if k != Vector2.ZERO:
 
 `linear_damp = 6.0` (single regime — no state-driven switching). Justification:
 
-- High enough that input release brings the stickman to ~rest in ~1.5s (input-driven motion is crisp).
-- Low enough that knockback impulses produce visible slide before settling (the bigger the impulse, the longer the slide — knockback magnitude is the differentiator).
-- Combined with `STEERING_STRENGTH = 700` and `MOVE_SPEED = 400`, equilibrium speed under steady input ≈ `MOVE_SPEED` (steering pulls velocity *toward* the target; damping doesn't fight the steering, it just ensures convergence).
+- Under the lerp model, input release decelerates via lerp-toward-zero AND damping combined: the stickman settles in roughly 0.25–0.4s (prototype-observed "natural slide-to-stop"). Crisp, not floaty.
+- In DEAD state the lerp is skipped (Rule 2 / E4), so damping is the ONLY decay on corpse motion — a corpse launched at 2400 px/s slides ~400 px before settling (≈ J / linear_damp). Corpse launches travel ~2.7× farther than live shoves for the same impulse: death reads as spectacle, on purpose (Rule 6).
+- For live stickmen, damping combines with the lerp into the knockback decay envelope (F3): shove distance ≈ J / (STEERING_STRENGTH + linear_damp) — the bigger the impulse, the longer and farther the slide. Knockback magnitude remains the differentiator (Pillar 2).
+- Note: because damping opposes the lerp each solver step, effective cruise speed under steady input sits somewhat below `MOVE_SPEED`. The prototype validated the *feel* with this interaction included; exact cruise speed is measured in playtest, not specified.
 
 A two-regime damping model (high during input, low during ragdoll) was considered (systems-designer proposal) but rejected because the no-stun model (Rule 7) means there is no clean "ragdolled" state to switch on. Single regime keeps the system simple.
 
-**Rule 6 — Speed Cap (Soft, ACTIVE-only)**
+**Rule 6 — Speed Governance: Soft Convergence, No Hard Clamp (Revised 2026-07-05, ADR-0001)**
 
-```gdscript
-if state == ACTIVE and linear_velocity.length() > V_MAX:
-    linear_velocity = linear_velocity.normalized() * V_MAX
-V_MAX = 400  # px/s
-```
+There is **no hard velocity clamp** in any state. Speed is governed by the lerp itself:
 
-The cap applies only to the `ACTIVE` (alive) state. In `DEAD` state the cap is lifted — corpse knockback physics should be unconstrained for comedy reads. The cap is a direct assignment after force/impulse application, applied each `_physics_process`.
+- **Input-driven speed** cannot exceed `MOVE_SPEED` — `desired_velocity` has magnitude ≤ `MOVE_SPEED` and the lerp only ever pulls velocity *toward* it.
+- **Knockback overspeed** is temporary by construction: any velocity above the input envelope decays geometrically at ~25%/frame (lerp α ≈ 0.167 + damping), returning under `MOVE_SPEED` within ~0.1–0.25s depending on impulse size. Chained knockbacks cannot run away — each frame removes a fixed *fraction* of the excess, so they converge instead of compounding.
+- **DEAD state**: the lerp is skipped (Rule 2 / E4), so corpse knockback is unconstrained except by `linear_damp` — corpses fly ~2.7× farther than live stickmen for the same impulse. Death launches read bigger, on purpose.
+
+The previous revision hard-clamped ACTIVE velocity to `V_MAX = 400` each frame. **Removed** (ADR-0001): with the lerp model the clamp is redundant as a safety (the lerp already bounds input-driven speed and bleeds overspeed) and harmful to Pillar 2 — it erased the difference between an 800 and a 2400 px/s knockback within one frame, making all weapons feel identical to a live target. Walls bound the arena; nothing can leave the play space. `V_MAX` no longer exists as a constant; `MOVE_SPEED` is the single speed constant.
 
 **Rule 7 — No Artificial Stun State (input-during-knockback is preserved)**
 
-Player input is NEVER suppressed by knockback. The steering-force model handles "feeling stunned" naturally: when knockback applies a 1200 px/s impulse and `MOVE_SPEED` is 400 px/s, the ratio is 3:1 — the player feels the hit for ~0.3–0.5s as physics damps the knockback velocity, but they can still steer mid-air. This matches Stick Fight's feel and avoids the fragility of explicit stun states (which interact badly with stun-during-stun, feel laggy rather than physical, and require extra state machine complexity).
+Player input is NEVER suppressed by knockback. The lerp model handles "feeling stunned" naturally: when knockback applies a 1200 px/s impulse and `MOVE_SPEED` is 400 px/s, the ratio is 3:1 — the impulse dominates the velocity for ~0.1–0.25s while lerp + damping bleed it out, but the player can steer through it the whole time; their input meaningfully bends the trajectory even mid-launch. This matches Stick Fight's feel and avoids the fragility of explicit stun states (which interact badly with stun-during-stun, feel laggy rather than physical, and require extra state machine complexity). The knockback-feel window at final tuning is validated in the `combat-vertical-slice` prototype (OQ-2 / OQ-9).
 
 **Rule 8 — Player vs Bot Uniformity (Single Interface)**
 
@@ -142,6 +154,8 @@ Godot 32-layer collision system, four layers used:
 
 Stickmen physically collide with walls and each other. Hazards and weapon pickups only **monitor** stickmen via `Area2D` signals — they do not block movement.
 
+> **Layer 5 (`WEAPON_HITBOX`)**: Combat / Hit Detection extends this table with layer 5 for weapon hitboxes — see `combat-hit-detection.md` Rule 10 for the mask-matrix additions (resolves Combat OQ-COM-10). The four layers above remain Movement-owned and locked; layer 5 is Combat-owned.
+
 **Rule 10 — Hazard-Driven Knockback for Dead Bodies (Option C, hybrid)**
 
 Health & Damage's `apply_damage()` silently ignores damage on a dead stickman (per H&D Edge Case "Damage to a dead stickman") — this is correct: corpses do not take damage. But corpses CAN react to physics impulses (e.g., a bomb explosion launching them).
@@ -157,8 +171,8 @@ For MVP this only matters for bombs (the only AOE source). Combat triggers `appl
 
 | State | Description | Entry trigger | Exit trigger |
 |---|---|---|---|
-| `ACTIVE` | Alive, accepts input, speed cap enforced | Spawn (default) | `died` signal from H&D |
-| `DEAD` | HP=0; ignores `input_vector`; still receives knockback impulses; speed cap lifted | H&D emits `died(victim=self, …)` | Round end (scene unload) |
+| `ACTIVE` | Alive, accepts input; speed governed by lerp convergence (Rule 6) | Spawn (default) | `died` signal from H&D |
+| `DEAD` | HP=0; ignores `input_vector`; steering lerp skipped entirely; still receives knockback impulses (damping-only decay) | H&D emits `died(victim=self, …)` | Round end (scene unload) |
 
 Two states only — there is no `STUNNED` state (per Rule 7). State is stored on the Movement node and queried via a public `get_state() -> State` accessor.
 
@@ -182,34 +196,39 @@ Transitions:
 
 ## Formulas
 
-### Formula F1 — Steering-Force Translation
+### Formula F1 — Velocity-Lerp Steering (Revised 2026-07-05, ADR-0001)
 
-The `movement_steering_force` formula is defined as:
+The `movement_steering_force` registry formula (name retained for registry continuity) is defined as:
 
 ```
 desired_velocity = input_vector * MOVE_SPEED
-steering         = (desired_velocity - linear_velocity) * STEERING_STRENGTH
-apply_central_force(steering)
+alpha            = min(STEERING_STRENGTH * delta, 1.0)
+linear_velocity  = linear_velocity.lerp(desired_velocity, alpha)
 ```
+
+Applied in ACTIVE state only; skipped entirely in DEAD (Rule 2).
 
 **Variables**:
 
 | Variable | Symbol | Type | Range | Description |
 |---|---|---|---|---|
 | Input intent | `input_vector` | Vector2 | magnitude [0.0, 1.0] | Normalised intent from Input system or Bot AI |
-| Move speed (target) | `MOVE_SPEED` | float (px/s) | [240, 480] (default 400) | Target velocity magnitude under steady input |
-| Steering stiffness | `STEERING_STRENGTH` | float | [400, 1500] (default 700) | Force coefficient — how aggressively velocity converges to desired |
-| Current velocity | `linear_velocity` | Vector2 | unbounded (capped by F4) | Body's current linear velocity |
-| Steering force | `steering` | Vector2 | unbounded | Applied via `apply_central_force` |
+| Move speed (target) | `MOVE_SPEED` | float (px/s) | [240, 600] (default 400) | Target velocity magnitude under steady input; soft speed bound |
+| Steering rate | `STEERING_STRENGTH` | float (1/s) | [8, 15] (default 10) | Lerp rate per second — fraction of the velocity gap closed per frame ≈ K·dt (0.167 at defaults) |
+| Time step | `delta` | float (s) | ~0.0167 (60Hz) | Physics tick |
+| Current velocity | `linear_velocity` | Vector2 | unbounded (overspeed decays per Rule 6) | Body's current linear velocity — read AND written by the lerp |
 
-**Output Range**: `steering` is unbounded but typically in `[-2000, 2000]` px/s² per axis under normal conditions. Time to converge to `desired_velocity` from rest is approximately `1 / STEERING_STRENGTH × frames_per_second × tuning_factor`, which empirically lands at ~6–10 frames at default values (0.1–0.17s).
+**Output Range**: input-driven `linear_velocity` magnitude ∈ [0, MOVE_SPEED]; knockback may push it above temporarily (decays geometrically, Rule 6 / F3). Time to converge from rest to 90% of target ≈ `ln(10) / STEERING_STRENGTH` ≈ 0.23s ≈ 12–14 frames at defaults — responsive without snappy.
 
-**Worked example**: input WASD diagonal `(0.707, 0.707)` from rest, `MOVE_SPEED = 400`, `STEERING_STRENGTH = 700`:
-- desired_velocity = `(283, 283)` px/s
-- steering at frame 0 = `(283, 283) × 700 = (198100, 198100)` units/s² (Godot integrates with mass = 1.0 default → acceleration ≈ 198100/s²×dt = 3300 px/s in one 60Hz frame, but capped by velocity convergence — body reaches ~283 px/s within ~10 frames)
-- At equilibrium, `linear_velocity ≈ desired_velocity` and steering ≈ 0.
+**Worked example**: input WASD diagonal `(0.707, 0.707)` from rest, `MOVE_SPEED = 400`, `STEERING_STRENGTH = 10`, `delta = 1/60`:
+- desired_velocity = `(283, 283)` px/s; α = min(10 × 0.0167, 1.0) = 0.167
+- frame 1: `lerp((0,0), (283,283), 0.167)` = `(47, 47)` px/s
+- frame 2: `(47,47) + ((283,283) − (47,47)) × 0.167` ≈ `(86, 86)` px/s (damping slightly reduces each step)
+- ~90% of target (≈ `(255, 255)`) reached by frame ~13 (~0.21s); at equilibrium `linear_velocity` cruises just below `desired_velocity` (lerp vs damping balance, Rule 5).
 
-**Boundary**: input = `Vector2.ZERO` → desired_velocity = ZERO → steering pulls velocity toward zero (deceleration via the same formula). Combined with `linear_damp = 6.0`, full stop in ~1.5s.
+**Boundary**: input = `Vector2.ZERO` → desired_velocity = ZERO → the lerp decelerates toward zero at the same rate. Combined with `linear_damp = 6.0`, full stop in ~0.25–0.4s (prototype-observed "natural slide-to-stop").
+
+**Stability**: the `min(K·delta, 1.0)` clamp makes the formula unconditionally stable for any `STEERING_STRENGTH` or tick rate. The previous force-model formulation (`apply_central_force((desired − current) × 700)`) diverged at 60Hz (K·dt ≈ 11.7 → Δv ≈ 3300 px/s in one frame) and was retired by ADR-0001 after prototype confirmation.
 
 ### Formula F2 — Knockback Impulse Application
 
@@ -223,7 +242,7 @@ if J != Vector2.ZERO:
 
 | Variable | Symbol | Type | Range | Description |
 |---|---|---|---|---|
-| Knockback impulse | `J` | Vector2 | magnitude [0, ~2000] px/s | Accumulated impulse from H&D `consume_knockback()` |
+| Knockback impulse | `J` | Vector2 | magnitude [0, ~2400] px/s | Accumulated impulse from H&D `consume_knockback()` — roster max ≈ 2400 (bomb K_max, banana headshot per Weapons GDD) |
 
 **Output Range**: applied impulse equals the consumed value exactly. No clamping in Movement (clamping is owned by Combat at impulse origin if needed). Multi-source knockbacks were already accumulated by H&D before consume.
 
@@ -231,54 +250,47 @@ if J != Vector2.ZERO:
 
 **Boundary**: J = ZERO → no impulse (early-exit). NaN/INF protection is at H&D's entry (per H&D Edge Case "Knockback vector with NaN/infinity"); Movement adds a defensive secondary check (Rule + Section E E6).
 
-### Formula F3 — Combined Velocity Integration (Documentation Only)
+### Formula F3 — Combined Velocity Integration (Documentation Only; Revised 2026-07-05)
 
-This formula describes the resulting `linear_velocity` after the physics solver integrates one frame, given input + knockback + damping. It is **NOT implemented** — Godot's solver handles it implicitly. Documented so designers understand the interaction.
+This formula describes the resulting `linear_velocity` after one frame, given input + knockback + damping under the lerp model. It is **NOT implemented as such** — Godot's solver handles damping; Movement's script applies the lerp (F1) and the impulse (F2). Documented so designers understand the interaction.
 
 ```
-v(t + dt) = ( v(t) + J ) × (1 - linear_damp × dt) + (steering / mass) × dt
+v(t + dt) ≈ lerp( ( v(t) + J ) × (1 − linear_damp × dt),
+                  desired_velocity,
+                  min(STEERING_STRENGTH × dt, 1) )
 ```
 
 **Variables**:
 
 | Variable | Symbol | Type | Range | Description |
 |---|---|---|---|---|
-| Velocity at start of frame | `v(t)` | Vector2 | unbounded (capped by F4 in ACTIVE) | — |
-| Knockback impulse this frame | `J` | Vector2 | typically [0, ~2000] px/s | Single-frame, from F2 |
+| Velocity at start of frame | `v(t)` | Vector2 | unbounded (overspeed decays per Rule 6) | — |
+| Knockback impulse this frame | `J` | Vector2 | typically [0, ~2400] px/s | Single-frame, from F2 |
 | Linear damp | `linear_damp` | float | 6.0 (Rule 5) | — |
 | Time step | `dt` | float | ~0.01667s (60Hz) | — |
-| Steering force | `steering` | Vector2 | from F1 | — |
-| Mass | `mass` | float (kg) | 1.0 (default) | RigidBody2D.mass |
+| Steering rate | `STEERING_STRENGTH` | float (1/s) | 10 (F1) | — |
+| Input target | `desired_velocity` | Vector2 | magnitude ≤ MOVE_SPEED | from F1; treated as ZERO in DEAD (lerp skipped entirely) |
 
-**Reading**: knockback adds *first*, then damping attenuates *both* prior velocity AND knockback in the same step, then steering corrects toward desired_velocity. This is why knockback feels physical (it dominates instantly) but doesn't paralyse the player (steering still pulls back).
+**Reading**: knockback adds *first*; damping attenuates everything; the lerp then pulls a fixed fraction (~16.7%/frame at defaults) back toward the input target. Knockback dominates instantly but the *excess* velocity above the input envelope loses ~25%/frame (lerp + damping combined) — ~85% gone in 0.12s, ~98% in 0.25s.
 
-**Worked example**: `v(t) = (200, 0)`, `J = (800, 0)`, `linear_damp = 6.0`, `steering = (-100, 0)` (player pressing back), `dt = 0.0167`, mass = 1.0:
+**Designer rule of thumb — knockback displacement**: total shove distance for a **live** stickman ≈ `J / (STEERING_STRENGTH + linear_damp)` = J/16 px at defaults. J = 800 → ~50 px; J = 1200 → ~75 px; J = 2400 (roster max) → ~150 px. For **corpses** (lerp skipped) ≈ `J / linear_damp` = J/6 px → ~2.7× farther. Combat's knockback magnitudes MUST be tuned against both knobs (see Knob Interactions); envelope adequacy for Pillar 2 is validated in `combat-vertical-slice` (OQ-9).
+
+**Worked example**: `v(t) = (200, 0)`, `J = (800, 0)`, `desired_velocity = (−400, 0)` (player pressing back), `linear_damp = 6.0`, `STEERING_STRENGTH = 10`, `dt = 0.0167`:
 - post-impulse: `(1000, 0)`
 - post-damp: `1000 × (1 − 6.0 × 0.0167) = 1000 × 0.9 = (900, 0)`
-- post-steering: `(900 + (-100 × 0.0167), 0) ≈ (898.3, 0)`
+- post-lerp (α = 0.167): `900 + (−400 − 900) × 0.167 ≈ (683, 0)`
 
-→ One frame after a big knockback, the player's counter-steer barely registers — they FEEL the hit. Over 30 frames (~0.5s), damping bleeds the knockback out and steering reasserts control.
+→ One frame after a big knockback the player is still moving at ~683 px/s *against* their input — they FEEL the hit. Within ~4 frames the velocity re-enters the input envelope and the counter-steer owns the trajectory again (~0.07s to re-entry, ~0.25s to full reversal).
 
-### Formula F4 — Speed Cap (ACTIVE state only)
+### Formula F4 — Speed Cap (REMOVED 2026-07-05, ADR-0001)
 
-```
-if state == ACTIVE and linear_velocity.length() > V_MAX:
-    linear_velocity = linear_velocity.normalized() * V_MAX
-V_MAX = 400  # px/s
-```
+The previous revision hard-clamped ACTIVE-state velocity to `V_MAX = 400` px/s every frame. **Removed.** Under the velocity-lerp model (F1):
 
-**Variables**:
+- input-driven speed is already bounded by `MOVE_SPEED` (the lerp target has magnitude ≤ MOVE_SPEED);
+- knockback overspeed self-corrects geometrically (~25% of the excess removed per frame — see F3) instead of being erased in a single frame;
+- the clamp destroyed weapon-knockback differentiation on live targets (an 800 and a 2400 px/s impulse both became 400 px/s after one frame), violating Pillar 2.
 
-| Variable | Symbol | Type | Range | Description |
-|---|---|---|---|---|
-| Pre-cap velocity | `linear_velocity` | Vector2 | any magnitude | Velocity before cap |
-| Speed cap | `V_MAX` | float (px/s) | [300, 600] (default 400) | Max speed in ACTIVE state |
-
-**Output Range**: `linear_velocity.length() ≤ V_MAX` after cap. In `DEAD` state the cap is bypassed (corpse can be launched at any speed for comedy reads).
-
-**Worked example**: post-knockback velocity `(1200, 0)`, ACTIVE state → clamped to `(400, 0)`. Same scenario in DEAD state → uncapped, `(1200, 0)` preserved.
-
-**Why a cap at all**: the steering-force model can produce runaway velocity if a knockback kicks the body to 1500 px/s and the player keeps holding input in the same direction — the steering force (target 400, current 1500) pulls *backward*, but slowly. The cap is a safety to keep ACTIVE players from being launched off-screen by chained knockbacks. In DEAD state we *want* that launch.
+The runaway-velocity scenario the cap guarded against cannot occur under the lerp: each frame removes a fixed *fraction* of any excess, so chained knockbacks converge instead of compounding (E3). `V_MAX` no longer exists as a constant — `MOVE_SPEED` is the single speed constant (registry `movement_max_speed` documents it as the soft speed bound). Formula slot retained to avoid renumbering F5 references.
 
 ### Formula F5 — Body-Thud Audio Velocity Gate
 
@@ -304,7 +316,7 @@ THUD_MIN_VELOCITY = 150  # px/s
 
 ### E1 — Stickman wedged against wall while pressing into it
 
-- **If a stickman is held against a `StaticBody2D` wall with the player pressing input toward it**: Godot's solver computes a reaction normal force that cancels the steering force component along the wall's normal. Result: the stickman slides along the wall face if the input has a tangential component, or sits still if input is purely perpendicular. The capsule has Godot's default physics `margin` (0.04 px) to prevent exact coincident surfaces and micro-jitter. No special handling needed.
+- **If a stickman is held against a `StaticBody2D` wall with the player pressing input toward it**: the lerp (F1) sets a velocity into the wall; Godot's contact solver removes the component along the wall's normal each step (prototype-confirmed: clean wall collisions, 0 clipping). Result: the stickman slides along the wall face if the input has a tangential component, or sits still if input is purely perpendicular. The capsule has Godot's default physics `margin` (0.04 px) to prevent exact coincident surfaces and micro-jitter. No special handling needed.
 
 ### E2 — Two stickmen head-on collision
 
@@ -312,11 +324,11 @@ THUD_MIN_VELOCITY = 150  # px/s
 
 ### E3 — Knockback arrives during an existing knockback
 
-- **If a stickman is mid-launch from a previous knockback when a second one fires**: H&D accumulates via vector add before `consume_knockback`. Movement always sees a single net impulse per frame. Two opposite-direction knockbacks partially cancel — physically correct and readable ("I got hit from both sides"). Sequential same-direction knockbacks compound velocity → bigger launches → handled by F4 cap (in ACTIVE) or unconstrained (in DEAD).
+- **If a stickman is mid-launch from a previous knockback when a second one fires**: H&D accumulates via vector add before `consume_knockback`. Movement always sees a single net impulse per frame. Two opposite-direction knockbacks partially cancel — physically correct and readable ("I got hit from both sides"). Sequential same-direction knockbacks compound velocity → bigger launches → the excess decays geometrically via the lerp + damping (in ACTIVE, Rule 6) or persists longer under damping alone (in DEAD).
 
 ### E4 — HP = 0 (dead stickman) input
 
-- **If a stickman is in DEAD state and the input source provides a non-zero `input_vector`**: Movement ignores it (Rule 7 / state transition). Steering force is set to zero this frame; only knockback impulses (and damping) affect the body. The corpse continues to ragdoll until the round ends.
+- **If a stickman is in DEAD state and the input source provides a non-zero `input_vector`**: Movement ignores it (Rule 7 / state transition). The velocity lerp is **skipped entirely** — NOT lerped toward zero, which would brake the corpse unnaturally fast and kill the comedy launch. Only knockback impulses (and damping) affect the body. The corpse continues to ragdoll until the round ends.
 
 ### E5 — Dead stickman knockback (Option C hybrid)
 
@@ -340,7 +352,7 @@ Last-resort safety. H&D performs a similar NaN check at impulse entry. Both laye
 
 ### E8 — Frame-rate dependence
 
-- **If the physics tick rate is changed from default 60Hz**: `apply_central_force` and `apply_central_impulse` both scale by `delta` internally. Damping scales with `delta`. The speed cap (F4) is a direct assignment — frame-rate-independent. The system tolerates `physics_ticks_per_second` changes without retuning, but the *feel* (how snappy steering converges) will shift. **Lock physics ticks at 60Hz for MVP** to avoid feel drift. Document in Tuning Knobs.
+- **If the physics tick rate is changed from default 60Hz**: the lerp alpha `min(STEERING_STRENGTH × delta, 1.0)` scales with `delta`, so convergence *rate* is tick-rate-independent to first order; `apply_central_impulse` and damping behave as before. The system tolerates `physics_ticks_per_second` changes without retuning, but the *feel* (discretization of the decay envelope) will shift slightly. **Lock physics ticks at 60Hz for MVP** to avoid feel drift. Document in Tuning Knobs.
 
 ### E9 — Stickman in pit `Area2D`
 
@@ -353,6 +365,8 @@ Last-resort safety. H&D performs a similar NaN check at impulse entry. Both laye
 ### E11 — Stickman initialized with non-zero velocity at spawn
 
 - **If Stickman Spawning instantiates a stickman scene that has residual `linear_velocity` from editor preview or scene reuse**: at spawn time, Stickman Spawning explicitly sets `linear_velocity = Vector2.ZERO`, `angular_velocity = 0.0`, state = `ACTIVE`. Movement does not auto-zero on instantiation — that contract is on Stickman Spawning. If violated, the stickman starts with stale momentum. Documented to enforce the spawn-time contract.
+
+  **Reset/teleport pattern (prototype-validated, 2026-05-17)**: any teleport of an active `RigidBody2D` (spawn placement, round reset) MUST use the freeze pattern — `freeze = true` → set `global_position` / `linear_velocity = Vector2.ZERO` / `angular_velocity = 0.0` → `call_deferred(&"_unfreeze")`. Direct `global_position` assignment on an unfrozen body conflicts with the physics step (the solver may overwrite or fight the move). Stickman Spawning owns this pattern at spawn; documented here until the Stickman Spawning GDD is authored.
 
 ### E12 — `apply_external_impulse` called on ACTIVE stickman
 
@@ -402,10 +416,11 @@ Last-resort safety. H&D performs a similar NaN check at impulse entry. Both laye
 
 ### Cross-system constants (registry candidates)
 
-- `movement_max_speed` (V_MAX) = 400 px/s
-- `movement_steering_strength` = 700
+- `movement_max_speed` (MOVE_SPEED) = 400 px/s — lerp target; soft speed bound (no hard clamp, ADR-0001)
+- `movement_steering_strength` = 10 (lerp rate per second — revised from 700 force-coefficient semantics, ADR-0001)
 - `movement_linear_damp` = 6.0
 - `movement_angular_damp` = 4.0
+- `movement_gravity_scale` = 0.0 (Locked — top-down 2D)
 - `movement_capsule_width` ≈ 60 px
 - `movement_capsule_height` ≈ 90 px
 - `body_thud_min_velocity` = 150 px/s (audio gate)
@@ -415,9 +430,9 @@ Last-resort safety. H&D performs a similar NaN check at impulse entry. Both laye
 When the following GDDs are authored, they must mention Movement in their dependencies:
 
 - **Bot AI** (not yet authored): must list Movement as Hard upstream — Bot AI populates `input_vector` for bot stickmen.
-- **Combat / Hit Detection** (not yet authored): must list Movement as Hard upstream — Combat calls `apply_external_impulse` for dead-body bomb knockback (Rule 10 hybrid).
-- **Stickman Spawning** (not yet authored): must list Movement as Hard composition — Spawning instantiates Movement nodes and sets initial state.
-- **Round State Machine** (not yet authored): must list Movement as Soft — RSM observes H&D's `died` signal (not Movement's), but RSM owns the lifecycle that creates/destroys Movement nodes.
+- **Combat / Hit Detection** (✅ authored 2026-05-10, verified 2026-07-05): lists Movement as Hard (corpse-knockback path via `apply_external_impulse`, Option C per Rule 10) and extends Rule 9 with layer 5 `WEAPON_HITBOX` (Combat Rule 10). Bidirectional link confirmed.
+- **Stickman Spawning** (not yet authored): must list Movement as Hard composition — Spawning instantiates Movement nodes, sets initial state, and applies the freeze-teleport pattern (E11).
+- **Round State Machine** (✅ authored 2026-05-10, verified 2026-07-05): lists Movement as "None directly" — RSM and Movement are decoupled via H&D's `died` signal, and RSM owns the lifecycle that creates/destroys Movement nodes. RSM also resolves Movement OQ-8 (browser focus auto-pause, RSM Rule 8 / E6). Bidirectional link confirmed.
 
 The systems-index already lists Movement as a dependency for Combat, Stickman Spawning, Bot AI. ✓
 
@@ -429,15 +444,15 @@ The Crayon Wobble Shader GDD does NOT explicitly list Movement, but the dependen
 
 ## Tuning Knobs
 
-All Movement values must be marked **PROVISIONAL — confirmed in playtest** until Sprint 1 / Week 1 of MVP. The "Stick Fight feel" is interactive: tuning these requires a working build to play against. The defaults are starting points derived from the systems-designer + gameplay-programmer analysis, not final.
+All Movement values must be marked **PROVISIONAL — confirmed in playtest** until Sprint 1 / Week 1 of MVP. The "Stick Fight feel" is interactive: tuning these requires a working build to play against. Defaults were re-baselined by the `movement-arena` prototype validation (2026-05-17): `MOVE_SPEED = 400`, `STEERING_STRENGTH = 10` (lerp), `linear_damp = 6.0`, `angular_damp = 4.0` produced "all OK" feel with zero tuning iterations. Final confirmation still happens in the Week-1 playtest.
 
 ### Primary feel knobs (tune in playtest)
 
 | Knob | Type | Default | Safe Range | What changes if too low | What changes if too high |
 |---|---|---|---|---|---|
-| `MOVE_SPEED` (V_MAX) | float (px/s) | **400** | 240–600 | <240: traversal too slow, breaks Pillar 3 (every-10s decision pacing) | >600: too fast for the 1280×720 arena, decisions feel rushed, collision pile-ups become chaotic |
-| `STEERING_STRENGTH` | float | **700** | 400–1500 | <400: input feels sluggish ("ice-skating") — body lags behind WASD intent | >1500: input feels snappy/digital, breaks the "controlled-chaotic" feel; less daylight between input and physics |
-| `linear_damp` | float | **6.0** | 3.0–10.0 | <3.0: stickman slides forever after input release, knockback chains compound dangerously | >10.0: stops too abruptly, kills slide-after-knockback comedy |
+| `MOVE_SPEED` | float (px/s) | **400** | 240–600 | <240: traversal too slow, breaks Pillar 3 (every-10s decision pacing) | >600: too fast for the 1280×720 arena, decisions feel rushed, collision pile-ups become chaotic |
+| `STEERING_STRENGTH` | float (1/s, lerp rate) | **10** | 8–15 | <8: input feels sluggish ("ice-skating") — body lags behind WASD intent (prototype: 5 = sluggish) | >15: input feels snappy/digital, breaks the "controlled-chaotic" feel (prototype: 25 ≈ instant); also shortens knockback shove (F3) |
+| `linear_damp` | float | **6.0** | 3.0–10.0 | <3.0: stickman slides after input release; corpse launches travel very far (corpse shove ≈ J/damp) | >10.0: stops too abruptly, kills slide-after-knockback comedy; corpses barely travel |
 | `angular_damp` | float | **4.0** | 2.0–8.0 | <2.0: stickmen spin forever, can't read who's facing where | >8.0: rotation dies too fast, knockback spin barely registers (loses Pillar 1 readability proxy) |
 
 ### Knockback-related knobs
@@ -457,6 +472,7 @@ All Movement values must be marked **PROVISIONAL — confirmed in playtest** unt
 
 | Locked value | Value | Reason it is locked |
 |---|---|---|
+| `gravity_scale` | 0.0 | Top-down 2D — Godot default 1.0 adds 980 px/s² downward and drops the body off-screen (prototype-confirmed). Changing → different game. |
 | Body model | Single `RigidBody2D` capsule | Coupled to MVP scope (no joint chains, no skeletal ragdoll). Changing → V1+. |
 | Capsule shape | `CapsuleShape2D` ~60×90 px | Coupled to Art Bible 3.1 silhouette + Movement collision rule. |
 | Number of states | 2 (`ACTIVE`, `DEAD`) | No `STUNNED` — input-during-knockback is the design (Rule 7). |
@@ -466,8 +482,8 @@ All Movement values must be marked **PROVISIONAL — confirmed in playtest** unt
 
 ### Knob Interactions
 
-- **`MOVE_SPEED` × `STEERING_STRENGTH` jointly determine convergence**: time to reach speed from rest is approximately `1 / STEERING_STRENGTH × tuning_factor` — independent of `MOVE_SPEED`. To feel snappier, raise `STEERING_STRENGTH`. To feel faster, raise `MOVE_SPEED`.
-- **`linear_damp` × knockback magnitude jointly determine knockback duration**: a 1500 px/s impulse at `linear_damp = 6.0` decays to ~10% in ~0.4s; at `linear_damp = 3.0`, ~0.8s. Combat-side weapon knockback values must be tuned together with this knob.
+- **`MOVE_SPEED` × `STEERING_STRENGTH` jointly determine convergence**: time to reach 90% of target speed from rest ≈ `ln(10) / STEERING_STRENGTH` ≈ 0.23s at K = 10 — independent of `MOVE_SPEED`. To feel snappier, raise `STEERING_STRENGTH`. To feel faster, raise `MOVE_SPEED`.
+- **`STEERING_STRENGTH` + `linear_damp` jointly set the live knockback envelope**: live-target shove distance ≈ `J / (STEERING_STRENGTH + linear_damp)` (F3). At defaults a 1500 px/s impulse shoves ~94 px and is ~85% bled in ~0.12s; corpses (no lerp) travel ≈ `J / linear_damp` — ~250 px for the same impulse. Raising either knob shortens live knockback: **Combat's weapon knockback values must be re-tuned if either changes.**
 - **`angular_damp` × Combat's torque magnitudes jointly determine spin duration**: same shape — Combat will need to tune torque magnitudes against this damp.
 - **`mass` interacts with everything**: doubling mass halves the velocity response to the same impulse. If mass changes, all knockback values must scale accordingly. Recommend keeping mass at 1.0 in MVP.
 
@@ -561,24 +577,25 @@ Movement is in-world physics infrastructure — it never touches a `Control` nod
 
 Test location: `tests/unit/movement/`
 
-- **AC-M-F01 — Input W maps to upward velocity**: GIVEN player presses `W` only for one `_physics_process`, WHEN Movement reads `Input.get_vector(...)` and applies the steering force, THEN `linear_velocity.y < 0` within that frame (negative-Y = up in Godot 2D).
+- **AC-M-F01 — Input W maps to upward velocity**: GIVEN player presses `W` only for one `_physics_process`, WHEN Movement reads `Input.get_vector(...)` and applies the steering lerp, THEN `linear_velocity.y < 0` within that frame (negative-Y = up in Godot 2D).
 - **AC-M-F02 — All four cardinals map correctly**: GIVEN only `A` held → `linear_velocity.x < 0`; only `D` → `> 0`; only `S` → `linear_velocity.y > 0`. One parametric test covers all four.
 - **AC-M-F03 — Knockback impulse applied with exact vector**: GIVEN `pending_knockback = Vector2(600, -900)`, WHEN Movement consumes and applies via `apply_central_impulse`, THEN the impulse vector matches `(600, -900)` ±0.001, AND `target.pending_knockback == Vector2.ZERO` after.
 - **AC-M-F04 — Knockback field cleared (no double-apply)**: GIVEN `pending_knockback = Vector2(300, 0)` at frame N, WHEN frames N then N+1 process (no new knockback added), THEN frame N+1 applies `Vector2.ZERO`.
-- **AC-M-F05 — Stickman decelerates to rest after input release**: GIVEN a stickman at full speed, WHEN player releases all keys, THEN `linear_velocity.length() < 5.0 px/s` within 1.5s, AND `< 1.0 px/s` within 2.5s.
+- **AC-M-F05 — Stickman decelerates to rest after input release**: GIVEN a stickman at full speed, WHEN player releases all keys, THEN `linear_velocity.length() < 5.0 px/s` within 0.5s, AND `< 1.0 px/s` within 1.0s. (Predicted ~0.25–0.4s at defaults — lerp-toward-zero + damping.)
 - **AC-M-F06 — Free rotation: stickman spins on off-center impulse**: GIVEN an off-center impulse applied (`apply_impulse(offset, force)` with offset ≠ center), WHEN 10 frames pass, THEN `angular_velocity != 0.0`, AND no script force-resets `rotation`.
 - **AC-M-F07 — Angular damping: rotation decays**: GIVEN `angular_velocity = 5.0 rad/s` set directly, WHEN 3.0s pass with no further impulses, THEN `abs(angular_velocity) < 0.2 rad/s`.
 - **AC-M-F08 — Wall collision: no clipping**: GIVEN a stickman at max velocity toward a `StaticBody2D` wall, WHEN the collision occurs, THEN `global_position` does not intersect the wall's collision shape on any subsequent frame, AND `linear_velocity` is reflected/zeroed (not accumulated in-wall).
 - **AC-M-F09 — Stickman-to-stickman collision**: GIVEN two stickmen on a collision course, WHEN they collide, THEN no shape overlap on subsequent frames, AND both have non-zero velocity post-collision (bounce), AND no NaN/INF in `linear_velocity`.
 - **AC-M-F10 — Hazard Area2D entry: signal fires, Movement does NOT apply damage**: GIVEN a stickman enters a hazard `Area2D`, WHEN the `body_entered` signal fires, THEN the hazard's owner receives the signal, AND Movement's `_physics_process` path contains NO call to `apply_damage(...)` (verifiable by static analysis / grep).
-- **AC-M-F11 — Speed cap in ACTIVE state**: GIVEN a stickman in ACTIVE state with `linear_velocity = (1200, 0)` set artificially, WHEN F4 cap runs, THEN `linear_velocity.length() == 400` (= V_MAX).
-- **AC-M-F12 — Speed cap LIFTED in DEAD state**: GIVEN a stickman in DEAD state with `linear_velocity = (1200, 0)` set artificially, WHEN F4 runs, THEN `linear_velocity` remains `(1200, 0)` (uncapped).
+- **AC-M-F11 — Input-driven speed bounded by MOVE_SPEED (soft cap via lerp)**: GIVEN a stickman in ACTIVE state at rest, WHEN maximum input (`|input_vector| = 1.0`) is held for 120 frames, THEN `linear_velocity.length() ≤ MOVE_SPEED × 1.05` on every frame (the lerp target bounds input-driven speed; no hard clamp exists).
+- **AC-M-F12 — Knockback overspeed is NOT hard-clamped and decays monotonically**: GIVEN a stickman in ACTIVE state with `linear_velocity = (1200, 0)` set artificially and zero input, WHEN one `_physics_process` runs, THEN `linear_velocity.length() > 400` (no single-frame clamp — ADR-0001), AND on subsequent frames the magnitude decreases monotonically, returning below `MOVE_SPEED` within 30 frames.
+- **AC-M-F13 — Gravity disabled (top-down)**: GIVEN a stickman at rest with zero input and no impulses, WHEN 120 frames pass, THEN `global_position` drift < 1 px (verifies `gravity_scale = 0.0`; Godot default 1.0 would displace it ~1000+ px).
 
 ### H2 — Death Behavior (Integration, BLOCKING)
 
 Test location: `tests/integration/movement/death/`
 
-- **AC-M-D01 — Dead stickman ignores player input**: GIVEN a stickman with `current_hp == 0` (state == DEAD), WHEN player holds `W/A/S/D`, THEN `linear_velocity` does not increase in the input direction (steering force = ZERO this frame), AND `linear_velocity` may continue to decay via `linear_damp`.
+- **AC-M-D01 — Dead stickman ignores player input**: GIVEN a stickman with `current_hp == 0` (state == DEAD), WHEN player holds `W/A/S/D`, THEN `linear_velocity` does not increase in the input direction (the velocity lerp is skipped in DEAD), AND `linear_velocity` continues to decay via `linear_damp` only.
 - **AC-M-D02 — Dead stickman receives knockback via `apply_external_impulse`** (Option C resolution): GIVEN a stickman with `current_hp == 0`, WHEN `Movement.apply_external_impulse(Vector2(800, 0))` is called (e.g., by Combat for a bomb explosion), THEN `linear_velocity` changes by approximately +800 px/s on the X axis (corpse moves).
 - **AC-M-D03 — Dead stickman's H&D apply_damage path remains a no-op**: GIVEN a stickman with `current_hp == 0`, WHEN `H&D.apply_damage(target, 50, BODY, Vector2(800, 0))` is called, THEN per H&D Edge Case "Damage to a dead stickman", no HP change, no `pending_knockback` update, no `died` re-fire. Movement does NOT receive a knockback via `consume_knockback` from this call. This validates the Option C separation.
 - **AC-M-D04 — Dead stickman triggers hazard Area2D signals**: GIVEN a corpse `RigidBody2D` lying in or entering a hazard `Area2D`, WHEN physics processes, THEN the Area2D's `body_entered` fires (physics still active), AND any subsequent `apply_damage` from the hazard is no-opped by H&D, AND no second `died` signal fires.
@@ -586,7 +603,7 @@ Test location: `tests/integration/movement/death/`
 
 ### H3 — Edge Cases (Logic, BLOCKING)
 
-- **AC-M-E01 — Wall-press: no infinite force pile-up**: GIVEN a stickman held against a wall with input continuously pressing into it, WHEN 120 frames (2s) pass, THEN `linear_velocity.length() <= V_MAX × 1.1`, AND no clipping through the wall.
+- **AC-M-E01 — Wall-press: no infinite velocity pile-up**: GIVEN a stickman held against a wall with input continuously pressing into it, WHEN 120 frames (2s) pass, THEN `linear_velocity.length() <= MOVE_SPEED × 1.1`, AND no clipping through the wall.
 - **AC-M-E02 — Two stickmen collision: no NaN, no embedding**: GIVEN two stickmen initialized at the same `global_position`, WHEN 5 frames of physics resolve, THEN neither has NaN/INF in velocity, AND collision shapes do not overlap by frame 5.
 - **AC-M-E03 — Four simultaneous knockbacks: correctness**: GIVEN four `apply_damage` calls add knockbacks to the same stickman in one frame (vectors sum to known total), WHEN Movement consumes, THEN the consumed vector equals the sum ±0.001, AND `pending_knockback == ZERO` after.
 - **AC-M-E04 — Four simultaneous knockbacks on 4 stickmen: no crash**: GIVEN one bomb produces 16 knockback events (4 per stickman) in one frame, WHEN the frame completes, THEN no GDScript error, no engine crash, no assertion failure.
@@ -612,7 +629,7 @@ Test location: `tests/integration/movement/`
 Evidence: screenshot or video clip + lead sign-off in `production/qa/evidence/`.
 
 - **AC-M-VQ01 — Ragdoll feel: rest after input release** (proxy + sign-off): GIVEN a stickman at full speed with input released, WHEN 1.5s elapse, THEN `linear_velocity.length() < 5.0 px/s`. Lead records subjective feel ("natural / floaty / sticky") on a 3-point scale.
-- **AC-M-VQ02 — Knockback reaction: stickman visibly "flies"**: GIVEN a knockback impulse magnitude ≥ 800 px/s, WHEN recorded at 60fps, THEN displacement ≥ 80 px within 30 frames (0.5s). Sign-off: clip in `production/qa/evidence/movement-knockback-feel.mp4`.
+- **AC-M-VQ02 — Knockback reaction: stickman visibly "flies"**: GIVEN a knockback impulse magnitude ≥ 1200 px/s on a **live** stickman, WHEN recorded at 60fps, THEN displacement ≥ 70 px within 30 frames (0.5s) (predicted ≈ J/16 ≈ 75 px per F3); for a **corpse**, the same impulse must show ≥ 150 px (predicted ≈ J/6 ≈ 200 px). Sign-off: clip in `production/qa/evidence/movement-knockback-feel.mp4`.
 - **AC-M-VQ03 — Spin on off-center impact**: GIVEN an off-center impulse, WHEN the stickman is in motion, THEN `abs(angular_velocity) > 1.0 rad/s` AND lead judges "the stickman tumbled" in the recording.
 - **AC-M-VQ04 — "Stick Fight feel" composite (per playtest)**: across a 5-match playtest session, target three proxies — average knockback displacement ≥ 60 px per hit, average time-in-motion (linear_velocity > 10 px/s) ≥ 40% of round duration, zero "stickman stuck" incidents. Document in `production/qa/playtest-[date].md`.
 
@@ -639,11 +656,13 @@ H1–H5 BLOCKING criteria must pass before this story is marked Done. H6 ADVISOR
 
 | # | Question | Owner | How to resolve | Target |
 |---|---|---|---|---|
-| OQ-1 | Are `MOVE_SPEED = 400`, `STEERING_STRENGTH = 700`, `linear_damp = 6.0`, `angular_damp = 4.0` actually right for "Stick Fight feel"? Defaults are systems-designer + gameplay-programmer derivations on paper. Only playtest confirms. | game-designer + playtest | Sprint 1 / Week 1 prototype playtest with `/prototype movement-arena`. Adjust by ear. Mark final values in `Tuning Knobs`. | Sprint 1 Week 1 |
-| OQ-2 | Is the "no artificial stun state" model (Rule 7, gameplay-programmer recommendation) correct, OR will playtest reveal that brief input suppression is necessary for big knockbacks to feel impactful? | game-designer + gameplay-programmer + playtest | A/B test in Week 2 if first playtest reveals "I don't feel the hit". If yes, add a `STUNNED` state with `STUN_DURATION ≈ 0.2s`. Re-tune accordingly. | Sprint 1 Week 2 |
-| OQ-3 | Will 4 RigidBody2D + 4 stickmen-stickmen collisions + Area2D triggers actually hold 60 fps on integrated GPU in Chrome? gameplay-programmer says yes; technical-artist flagged shader perf as the larger risk. Movement physics is "trivially small" per the analysis, but unverified on the actual Web build. | gameplay-programmer | Joint prototype with Arena Loader (`/prototype movement-arena`) — measure frame time with all 4 stickmen active and bombs detonating. | Sprint 1 Week 1 |
+| OQ-1 | ~~Are the tuning defaults right for "Stick Fight feel"?~~ **PARTIALLY RESOLVED 2026-05-17**: `movement-arena` prototype re-baselined the defaults (`MOVE_SPEED = 400`, `STEERING_STRENGTH = 10` lerp, `linear_damp = 6.0`, `angular_damp = 4.0`) — feel assessed "all OK" with zero tuning iterations. Final confirmation with combat load in Week-1 playtest. | game-designer + playtest | Week-1 playtest with Combat hooked up. Mark final values in `Tuning Knobs`. | Sprint 1 Week 1 |
+| OQ-2 | Is the "no artificial stun state" model (Rule 7, gameplay-programmer recommendation) correct, OR will playtest reveal that brief input suppression is necessary for big knockbacks to feel impactful? Note: the lerp model's knockback window (~0.1–0.25s) is shorter than the force-model prose assumed — validate together with OQ-9. | game-designer + gameplay-programmer + playtest | A/B test in Week 2 if first playtest reveals "I don't feel the hit". If yes, add a `STUNNED` state with `STUN_DURATION ≈ 0.2s`. Re-tune accordingly. | Sprint 1 Week 2 |
+| OQ-3 | ~~Will 4 RigidBody2D hold 60 fps in browser?~~ **RESOLVED 2026-05-17**: `movement-arena` prototype sustained 120 fps (V-Sync-capped) in Chrome HTML5 with 4 stickmen, 0 NaN, 0 clipping. Caveat: headroom above the cap unmeasured; uncapped perf sweep recommended before Combat load (REPORT.md). | gameplay-programmer | Done. Follow-up: uncapped-FPS sweep with V-Sync disabled before `combat-vertical-slice`. | Resolved |
 | OQ-4 | Should `THUD_MIN_VELOCITY = 150 px/s` produce SFX spam during normal play (stickmen brushing walls)? Untested without audio assets. | sound-designer + playtest | Try in Week 2 with placeholder thud SFX. If spammy, raise to 250–300. | Sprint 1 Week 2 |
 | OQ-5 | The `LEAN_TORQUE` optional sway during input direction change — enable in MVP or defer? It costs almost nothing but might add jitter on rapid input changes. | gameplay-programmer + playtest | Implement disabled-by-default; enable in Week 2 if locomotion feels too rigid. | Sprint 1 Week 2 |
 | OQ-6 | The `Movement.apply_external_impulse()` API for dead-body knockback (Option C, Rule 10): is "Combat enumerates RigidBody2D in bomb radius and calls this directly" the cleanest pattern, or should there be a hazard-event broadcast that Movement listens to? | systems-designer + gameplay-programmer | Resolved during Combat GDD authoring. Until then, MVP uses the direct-call pattern. | Combat GDD authoring (next system) |
 | OQ-7 | If a future weapon class needs to KNOCK A LIVE STICKMAN WITHOUT DAMAGE (e.g., a "shove" weapon), should it use `apply_external_impulse` (bypassing H&D) or extend `apply_damage` to support `base_damage = 0` with a knockback? | game-designer | V1 weapons design. MVP weapons all damage on hit. Document for V1. | V1 weapons design |
-| OQ-8 | Browser tab background-throttling: should Round State Machine auto-pause on focus loss to prevent ragdoll state going stale during throttle? Out of MVP scope but flagged from Movement E10. | game-designer + RSM GDD author | RSM GDD authoring. Defer to V1 polish if not addressed during MVP. | RSM GDD or V1 |
+| OQ-8 | ~~Browser tab background-throttling: auto-pause on focus loss?~~ **RESOLVED 2026-05-10 by RSM GDD**: RSM connects to `get_viewport().focus_exited` and auto-pauses in all pause-allowed states (RSM Rule 8 / E6 / AC-RSM-4.5-4.6). Enabled by default in MVP; V1 may add a Settings toggle (RSM OQ-RSM-05). | RSM (owner) | Done — see `round-state-machine.md`. | Resolved |
+| OQ-9 | **NEW 2026-07-05 (from ADR-0001)**: is the live-target knockback envelope (shove ≈ J/16 → ~50–150 px across the weapon roster) dramatic enough for Pillar 2, given corpses fly 2.7× farther? Affects AC-M-VQ02/VQ04 metrics. Fallback if too weak: excess-preserving steering (lerp only within the input envelope — ADR-0001 Alternative 3) or Combat raises J values. | game-designer + gameplay-programmer | Validate in `/prototype combat-vertical-slice` (Mocio nudge vs bomb launch must read differently on live targets). | combat-vertical-slice prototype |
+| OQ-10 | **NEW 2026-07-05 (from prototype)**: children of `PhysicsBody2D` did not render under the Compatibility renderer on NVIDIA OpenGL (Godot 4.6.2) — the prototype used a *sibling* visual synced manually (`stickman.gd`). Rule 1's "Sprite2D child of RigidBody2D" scene structure must be verified (engine bug? project config? driver?) before the stickman scene-structure ADR is written. | technical-artist + godot-specialist | Minimal repro scene; check Godot issue tracker; test Forward+ vs Compatibility. If confirmed, Rule 1 scene structure changes to sibling-sync or a container-node pattern. | Before stickman scene-structure ADR |
