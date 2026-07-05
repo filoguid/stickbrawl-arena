@@ -3,10 +3,11 @@
 *Last updated: 2026-05-17*
 
 ## Current Task
-Prototype validation phase — **`movement-arena` prototype validated. Verdict: PROCEED.** Ready for Priority 2-5 of the 2026-05-16 handoff: FPS investigation (now low priority — see below), `/consistency-check`, 5× `/design-review`, next prototype.
+Prototype validation phase — **`movement-arena` prototype validated (PROCEED). `/consistency-check` run + resolved (2026-05-17).** Next: `/design-review movement.md` (highest priority — F1 bug), then the other 4 GDD reviews.
 
 ## Status
 - **2026-05-17**: `prototypes/movement-arena/` run + observed in Godot 4.6.2.stable editor AND Chrome HTML5 export. Both 120 fps V-Sync-capped, 0 NaN, 0 clipping, all 6 interaction tests (WASD/SPACE/R/N/walls/inter-stickman) PASS. `REPORT.md` filled with full observations + lessons learned. Recommendation: **PROCEED**.
+- **2026-05-17 `/consistency-check`**: verdict CONFLICTS FOUND (1) → RESOLVED. Registry 100% in sync with GDDs (0 stale entries). Only issue was an internal `weapons.md` typo (Slingshot headshot prose said 62 HP in 2 spots; all tables/ACs + registry say 63). Fixed `weapons.md:103` + `:252` (62→63, 38→37 HP remaining). 2 optional NOTES not actioned: RSM 68 vs 67.5s Round-3 display rounding; Combat OQ-COM-01 carries stale "first-processed wins" fallback vs RSM's final DRAW resolution.
 - **Movement GDD F1 bug CONFIRMED by prototype** — `STEERING_STRENGTH=700` + `apply_central_force` overshoots; production must use `linear_velocity.lerp(desired, alpha)` pattern with `STEERING_STRENGTH=10` (validated). Movement GDD Section D Formula 1 + Tuning Knobs section need rewrite during `/design-review`.
 - **Movement GDD Rule 1** missing `gravity_scale=0.0`; **reset/teleport pattern** (`freeze=true → set pos → call_deferred unfreeze`) needs documentation in Movement or Stickman Spawning GDD.
 - **Web Export Templates**: in-engine mirror fetch failed ("Non ci sono mirror disponibili" on Francesco's network). Workaround: manual download `Godot_v4.6.2-stable_export_templates.tpz` from GitHub release + "Installa da file". Document in `/prototype` skill for future agents.
@@ -21,8 +22,10 @@ Prototype validation phase — **`movement-arena` prototype validated. Verdict: 
   - Strategic decision: **prototype-driven path** = first prototype VALIDATED.
 
 ## Files Modified This Session (2026-05-17)
-- `prototypes/movement-arena/REPORT.md` — every `[FILL AFTER RUNNING]` section filled. Verdict PROCEED documented.
-- `production/session-state/active.md` — this file, updated to post-validation state.
+- `prototypes/movement-arena/REPORT.md` — every `[FILL AFTER RUNNING]` section filled. Verdict PROCEED documented. (committed 701b37e)
+- `.gitignore` — Godot Web export artifacts ignored. (committed 701b37e)
+- `design/gdd/weapons.md` — consistency-check fix: Slingshot headshot 62→63 HP (lines 103, 252). (uncommitted)
+- `production/session-state/active.md` — this file, updated to post-validation + post-consistency-check state.
 
 ## Files Modified Previous Sessions (kept for context)
 - `CLAUDE.md` — Technology Stack populated (Godot 4.6, GDScript)
@@ -48,9 +51,9 @@ Prototype validation phase — **`movement-arena` prototype validated. Verdict: 
 
 ## Immediate Next (in order — fresh session recommended for each)
 
-**`movement-arena` prototype validated (PROCEED). Next: consume the lessons.**
+**`movement-arena` prototype validated (PROCEED). `/consistency-check` done. Next: GDD reviews.**
 
-1. **FRESH SESSION** — `/consistency-check`: registry growth ~80 constants across 4 GDDs (Movement + Combat + Weapons + RSM) since last PASS on 2026-05-10. Mandatory before review batch.
+1. ✅ **DONE 2026-05-17** — `/consistency-check`: CONFLICTS FOUND (1) → resolved (weapons.md 62→63 Slingshot-headshot typo). Registry clean, 0 stale. 2 optional notes deferred.
 2. **FRESH SESSION** — `/design-review design/gdd/movement.md` (HIGHEST PRIORITY): the prototype confirmed Movement GDD F1 is broken. Review MUST require: (a) F1 rewrite to lerp pattern, (b) Rule 1 add `gravity_scale=0.0`, (c) reset/teleport pattern doc, (d) tuning knobs revision with prototype-validated values.
 3. **FRESH SESSIONS** ×4 (parallel OK — independent) — `/design-review` for `arena-map-loader.md`, `combat-hit-detection.md`, `weapons.md`, `round-state-machine.md`.
 4. **FRESH SESSION** — **`/prototype combat-vertical-slice`**: stickman + arena + Mocio (simplest weapon) + 1 bot. First combat-loop. Validates Combat tuning + Weapons numerics (5-hits-to-kill, headshot feel, knockback magnitude). Reuses movement-arena baseline.
@@ -70,7 +73,7 @@ Prototype validation phase — **`movement-arena` prototype validated. Verdict: 
    - `/design-system vfx-particles` (system #6)
 
 ## Resume hint for next session
-Read this file + `prototypes/movement-arena/REPORT.md` (verdict PROCEED, full lessons learned). **11/19 MVP GDDs designed; first prototype validated.** Pick up at Immediate Next #1 (`/consistency-check`) or #2 (`/design-review` Movement — highest priority due to confirmed F1 bug).
+Read this file + `prototypes/movement-arena/REPORT.md` (verdict PROCEED, full lessons learned). **11/19 MVP GDDs designed; first prototype validated; consistency-check PASS-after-fix.** Pick up at Immediate Next #2 (`/design-review movement.md` — highest priority due to confirmed F1 bug).
 
 ## Open Questions (inherited)
 - From arena GDD: OQ-1 (per-`TileMapLayer` shared phase grey-box), OQ-2 (broken-arena fixtures vs test-only load path), OQ-5 (Jolt vs legacy Area2D signal timing)
@@ -80,6 +83,6 @@ Read this file + `prototypes/movement-arena/REPORT.md` (verdict PROCEED, full le
 
 <!-- STATUS -->
 Epic: Pre-production
-Feature: Prototype validation
-Task: movement-arena PROCEED. Next: /consistency-check, then /design-review movement (F1 bug).
+Feature: Prototype validation → GDD review
+Task: movement-arena PROCEED + consistency-check resolved. Next: /design-review movement (F1 bug).
 <!-- /STATUS -->

@@ -100,7 +100,7 @@ Why composition vs direct parenting: parenting the weapon to the stickman would 
 - **Projectile**: spawned at the slingshot's tip (Y-fork apex) with velocity `aim_direction × projectile_speed` where `projectile_speed = 550 px/s`. Travels in a straight line (no gravity). Despawns on first stickman hit (via `area_entered`) OR after `projectile_max_distance = 900 px` traveled OR on WORLD-layer wall contact. The projectile's `Area2D` masks `WEAPON_HITBOX (5)` for hit detection (per Combat Rule 10).
 - **Reload / refire**: after each shot, **0.8s reload delay** before the next shot can fire. Movement penalty is lifted during reload (the player isn't bracing anymore). DPS is intentionally below Mocio (31.25 vs 44.4 HP/s) — slingshot pays for range with cadence.
 - **Ammo**: `AMMO_MAX = 3`. After the 3rd shot, the weapon is consumed (per Rule 2 consume rules).
-- **Hit behavior**: standard Combat dispatch. The pellet uses HEAD/BODY classification per its overlap with the stickman's hitboxes. **Head + 2.5× damage + 1.5× knockback = 62 HP damage and 1350 px/s knockback** — a clean headshot is dramatic but not one-shot lethal (target left at 38 HP, Wounded).
+- **Hit behavior**: standard Combat dispatch. The pellet uses HEAD/BODY classification per its overlap with the stickman's hitboxes. **Head + 2.5× damage + 1.5× knockback = 63 HP damage and 1350 px/s knockback** — a clean headshot is dramatic but not one-shot lethal (target left at 37 HP, Wounded).
 - **Counter-play**: the 0.5s aim window with 50% movement penalty is the slingshot user's vulnerability. Mocio users inside 90 px during the aim window will land a swing before the slingshot can fire.
 - **Moment of glory**: the across-the-arena headshot. Player at low HP, last bot moving unpredictably across the page. Brace, the band stretches, fire, the pellet tracks across, finds the head. Pillar 2 in one shot.
 - **Rarity**: Rare (Sky Blue halo `#6BAED6`, 40% opacity, 2px ring).
@@ -249,7 +249,7 @@ H&D applies: final_damage = round(base_damage × (HEADSHOT_MULTIPLIER if HEAD el
 
 **Hits to kill from full HP** (where applicable):
 - Mocio: 5 body / 2 head
-- Slingshot: 4 body / 2 head (62 + 63 = 125 ≥ 100)
+- Slingshot: 4 body / 2 head (63 + 63 = 126 ≥ 100)
 - Bomb center: 1 hit (one-shot kill, intentional)
 - Bomb edge: 5 hits (matches Mocio body parity)
 - Banana: 34 body / 13 head — non-lethal weapon by design
