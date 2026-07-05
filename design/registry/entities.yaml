@@ -614,6 +614,17 @@ constants:
     added: 2026-07-05
     revised: ""
 
+  - name: movement_max_contacts_reported
+    status: active
+    source: design/gdd/movement.md
+    referenced_by:
+      - design/gdd/movement.md
+    value: 4
+    unit: contact_count
+    notes: "LOCKED, paired with contact_monitor=true (Movement Rule 1). Godot defaults (false/0) silently disable body_entered — F5 body-thud depends on the signal. 4 = worst realistic simultaneous-contact case (1 wall + 3 other stickmen)."
+    added: 2026-07-05
+    revised: ""
+
   - name: movement_stickman_mass
     status: active
     source: design/gdd/movement.md

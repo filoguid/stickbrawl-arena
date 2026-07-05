@@ -3,11 +3,31 @@
 *Last updated: 2026-07-05 (post-FIX-NOW session)*
 
 ## Current Task
-**Movement GDD APPROVED (2026-07-05).** 16 FIX-NOW applied (commit 62ef7b6) + lean re-check
-passed (16/16 closed, 0 blocking) → systems-index #9 = Approved. NEXT: the other 4
-design-reviews (arena / combat / weapons / RSM — fresh sessions, parallel OK), then
-`/prototype full-round`. Minor carry-over: add `movement_max_contacts_reported` to
-entities.yaml at next /consistency-check.
+**All 5 core GDD reviews DONE (2026-07-05).** Movement = APPROVED. The 4 parallel reviews
+(arena / combat / weapons / RSM) all returned **NEEDS REVISION** — 18 blocking items total,
+full lists in `design/gdd/reviews/[name]-review-log.md`. Worktree merged to main
+(fast-forward); `movement_max_contacts_reported` registry carry-over CLOSED.
+
+### Review outcomes (2026-07-05, lean depth, one reviewer subagent per GDD)
+| GDD | Verdict | Blocking | Headline |
+|---|---|---|---|
+| movement.md | **APPROVED** | 0 | 16/16 FIX-NOW closed |
+| arena-map-loader.md | NEEDS REVISION | 3 | NO collision/physics spec (Movement Rule 9 + Weapons assume Arena owns it); Weapons backlink + seed API missing; 2 ACs assert unguaranteed properties |
+| combat-hit-detection.md | NEEDS REVISION | 5 | AC-vs-Rule contradiction on AOE impulse path (double-knockback risk — also touches movement.md Rule 10/E5 wording); AOE audio self-contradiction; `_compute_damage` double-multiplier risk; overlap-on-enable API no-op; stale Weapons/RSM refs + K_max range violation |
+| weapons.md | NEEDS REVISION | 6 | W-F3 travel table still on stale J/6 (live shoves of Mocio/Slingshot/bomb-edge fall below the 60px legibility floor — needs explicit design decision); Godot-3 `apply_impulse` arg order + E12 pipeline bypass; bomb landing undefined on open floor; banana peel self-trigger; W-F7 worked example wrong; AC-WB-03 unexecutable (199 vs 159 px) |
+| round-state-machine.md | NEEDS REVISION | 4 | Arena reload lifecycle contradictory (no arena_loaded await between rounds); pause model on false Godot claim (PAUSABLE `_input` deadlock — needs PROCESS_MODE_ALWAYS); Save/Load contract diverges ×3 (match_id missing from schema, `save_failed` signal doesn't exist, total_wins per-round vs per-match); load-failure livelock (orphan transition E18) |
+
+### Cross-cutting fix notes (for the revision sessions)
+- The AOE impulse model decision (Combat Blocking 1) must be made ONCE and propagated:
+  combat rules/ACs + movement.md Rule 10/E5 prose + weapons.md:128. Current docs disagree
+  (dead-only vs alive-or-dead).
+- combat OQ-COM-01 stale "first-processed wins" fallback vs RSM DRAW — confirmed by 2 reviewers.
+- save-load.md needs a reviewed schema change (match_id) + API alignment (save_failed vs
+  save_completed(success)) + total_wins cadence decision.
+- Several docs need the Movement-style [pure logic]/[sim] AC tagging (combat H1/H2, arena
+  H1.2/H1.4) and clock-injection for RSM's timer ACs (no wall-clock waits).
+- Weapons legibility call: accept sub-60px live shoves (drama rides the corpse launch, per
+  PROCEED prototype) OR retune K roster — game-designer decision, echoes GATE G6/G7.
 
 ### What was applied this session (source: handoff-2026-07-05.md FIX-NOW list)
 1. `apply_external_impulse` contract reconciled — **canonical: 1-arg method ON the stickman body**
@@ -111,5 +131,5 @@ formal min-spec protocol, dedicated perf-runner build-out, "Jolt is 3D-only" sou
 <!-- STATUS -->
 Epic: Pre-production
 Feature: GDD review & revision
-Task: Movement APPROVED (16/16 closed). Next: 4 GDD reviews (fresh sessions)
+Task: 5/5 core reviews done — 4x NEEDS REVISION (18 blockers). Next: revision sessions
 <!-- /STATUS -->
