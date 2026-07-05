@@ -62,7 +62,30 @@ func _ready() -> void:
 			print("  Player child: ", c.name, " (", c.get_class(), ") visible=", c.visible if c is CanvasItem else "n/a")
 	_build_camera()
 	_build_hud()
+	_build_oq10_repro()
 	print("[Main] _ready END")
+
+
+# OQ-10 (Movement GDD, 2026-07-05): do children of PhysicsBody2D render under the
+# Compatibility renderer on NVIDIA OpenGL? The stickman workaround uses a SIBLING
+# visual (see stickman.gd header). This is the minimal repro: RigidBody2D with a
+# CHILD Polygon2D, parked top-left inside the play area.
+func _build_oq10_repro() -> void:
+	var body := RigidBody2D.new()
+	body.name = "OQ10_ChildRenderRepro"
+	body.freeze = true          # static — out of gameplay
+	body.gravity_scale = 0.0
+	body.position = Vector2(150, 150)
+	# No CollisionShape2D on purpose (frozen body, repro only — Godot may warn).
+	var square := Polygon2D.new()
+	square.name = "ChildVisual"
+	square.color = Color(0.55, 0.30, 0.75)  # purple — unmistakable
+	square.polygon = PackedVector2Array([
+		Vector2(-25, -25), Vector2(25, -25), Vector2(25, 25), Vector2(-25, 25),
+	])
+	body.add_child(square)
+	add_child(body)
+	print("[OQ-10] Repro at (150,150). Purple square VISIBLE = child-of-RigidBody2D renders (issue NOT reproduced). MISSING = reproduced -> production stickman scene needs sibling-sync pattern.")
 
 
 func _process(_delta: float) -> void:
@@ -84,6 +107,24 @@ func _input(event: InputEvent) -> void:
 		player.apply_test_knockback(random_dir * 1500.0)
 	elif event.is_action_pressed(&"spawn_extra"):
 		_spawn_extra_bot()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		# ADR-0001 validation (2026-07-05): fixed-magnitude knockbacks.
+		# Release WASD first — input pollutes the displacement measurement.
+		# Hammer key 3 repeatedly to stress-test chained impulses (no-runaway check).
+		match event.keycode:
+			KEY_1: _test_knockback(800.0)    # weak weapon (mocio-class)
+			KEY_2: _test_knockback(1200.0)   # mid roster
+			KEY_3: _test_knockback(2400.0)   # roster max (bomb K_max / banana head)
+
+
+# ADR-0001 validation: fire a fixed-magnitude impulse toward the arena center,
+# so walls don't cut the displacement measurement short.
+func _test_knockback(magnitude: float) -> void:
+	var center := Vector2(ARENA_WIDTH / 2.0, ARENA_HEIGHT / 2.0)
+	var dir := (center - player.global_position).normalized()
+	if dir == Vector2.ZERO:
+		dir = Vector2.RIGHT
+	player.apply_test_knockback(dir * magnitude)
 
 
 # ============================================================
@@ -367,7 +408,7 @@ func _build_hud() -> void:
 	controls_label.add_theme_color_override("font_color", Color(0.18, 0.21, 0.38))
 	controls_label.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.7))
 	controls_label.add_theme_constant_override("outline_size", 3)
-	controls_label.text = "WASD: move  |  R: reset  |  SPACE: knockback  |  N: spawn bot"
+	controls_label.text = "WASD: move  |  R: reset  |  SPACE: rnd kb 1500  |  1/2/3: kb 800/1200/2400 (release WASD!)  |  N: spawn bot"
 	hud.add_child(controls_label)
 
 

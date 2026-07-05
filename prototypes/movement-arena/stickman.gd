@@ -1,11 +1,14 @@
 # PROTOTYPE - NOT FOR PRODUCTION
 # Question: Does the steering-force pattern produce "Stick Fight feel" + 60fps?
 # Date: 2026-05-10 (revised after PhysicsBody2D rendering issue discovered)
+# Addendum 2026-07-05 (ADR-0001 validation): hard speed cap REMOVED + knockback
+#   displacement measurement added. Run keys 1/2/3 in main.gd to validate the
+#   no-clamp decay envelope (predicted live shove ≈ J / (K + damp)).
 #
-# Movement GDD Section C Rule 2 steering-force pattern:
+# Movement GDD F1 (revised per ADR-0001) — velocity-lerp steering:
 #   desired_velocity = input_vector * MOVE_SPEED
-#   steering = (desired_velocity - linear_velocity) * STEERING_STRENGTH
-#   apply_central_force(steering)
+#   alpha = min(STEERING_STRENGTH * delta, 1.0)
+#   linear_velocity = linear_velocity.lerp(desired_velocity, alpha)
 #
 # NOTE: visual is a sibling Polygon2D (NOT a child of this RigidBody2D), because
 # children of PhysicsBody2D don't render in Godot 4.6.2 Compatibility on NVIDIA OpenGL
@@ -15,13 +18,13 @@
 extends RigidBody2D
 
 # === Movement GDD Tuning Knobs (PROVISIONAL — playtest validation) ===
-@export_group("Movement (steering-force)")
+@export_group("Movement (velocity-lerp)")
 @export var MOVE_SPEED: float = 400.0
-# Steering strength as a LERP factor (1/sec). The GDD's 700 was for apply_central_force
-# semantics that produced uncontrolled overshoot — using direct velocity lerp instead.
-# Range 5-25: 5=sluggish, 10=responsive, 15=snappy, 25=instant.
+# Steering strength as a LERP factor (1/sec) per ADR-0001 / revised Movement F1.
+# Range 5-25: 5=sluggish, 10=responsive, 15=snappy, 25=instant. GDD range 8-15.
 @export var STEERING_STRENGTH: float = 10.0
-@export var V_MAX: float = 400.0
+# V_MAX removed 2026-07-05 (ADR-0001): no hard clamp — MOVE_SPEED is the lerp
+# target = soft speed bound; knockback overspeed decays geometrically.
 
 @export_group("Physics")
 @export var INITIAL_LINEAR_DAMP: float = 6.0
@@ -86,15 +89,17 @@ func _physics_process(delta: float) -> void:
 			&"move_left", &"move_right", &"move_up", &"move_down"
 		)
 
-	# Velocity-lerp pattern (revised from Movement F1 apply_central_force which overshot).
+	# Velocity-lerp pattern (Movement F1 revised per ADR-0001).
 	# Per-frame: move linear_velocity toward desired_velocity by `STEERING_STRENGTH * delta`.
 	var desired_velocity := input_vector * MOVE_SPEED
 	var alpha := minf(STEERING_STRENGTH * delta, 1.0)
 	linear_velocity = linear_velocity.lerp(desired_velocity, alpha)
 
-	# Speed cap in ACTIVE (Movement F4) — safety, normally not triggered with lerp
-	if linear_velocity.length() > V_MAX:
-		linear_velocity = linear_velocity.normalized() * V_MAX
+	# NO hard speed cap (ADR-0001, 2026-07-05): knockback overspeed decays
+	# geometrically via lerp + damping instead of being erased in one frame.
+	# Predicted live shove ≈ J / (STEERING_STRENGTH + linear_damp).
+
+	_update_knockback_measurement()
 
 
 func reset_to_spawn() -> void:
@@ -119,5 +124,34 @@ func _unfreeze() -> void:
 # Test trigger: simulate a knockback impulse (proxy for Combat-side hit)
 func apply_test_knockback(impulse: Vector2) -> void:
 	apply_central_impulse(impulse)
+	# Start displacement measurement (ADR-0001 validation).
+	# NOTE: only meaningful with WASD released — input pollutes the measurement.
+	_kb_measuring = true
+	_kb_start_pos = global_position
+	_kb_impulse_mag = impulse.length()
+	_kb_frames = 0
 	if visual and visual.material:
 		WobbleSprite.spike_impact(self, visual.material as ShaderMaterial)
+
+
+# === Knockback displacement measurement (ADR-0001 validation, 2026-07-05) ===
+# Measures shove distance after a test impulse and compares it to the F3
+# prediction: displacement ≈ J / (STEERING_STRENGTH + linear_damp).
+var _kb_measuring := false
+var _kb_start_pos := Vector2.ZERO
+var _kb_impulse_mag := 0.0
+var _kb_frames := 0
+
+
+func _update_knockback_measurement() -> void:
+	if not _kb_measuring:
+		return
+	_kb_frames += 1
+	# Settled, or safety timeout at 3s
+	if linear_velocity.length() < 5.0 or _kb_frames > 180:
+		var measured := global_position.distance_to(_kb_start_pos)
+		var predicted := _kb_impulse_mag / (STEERING_STRENGTH + INITIAL_LINEAR_DAMP)
+		print("[KB-TEST] J=%.0f px/s -> measured=%.0f px | predicted J/(K+damp)=%.0f px | settle=%d frames (%.2fs)" % [
+			_kb_impulse_mag, measured, predicted, _kb_frames, _kb_frames / 60.0
+		])
+		_kb_measuring = false

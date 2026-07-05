@@ -30,9 +30,10 @@
 
 | Input | Effect |
 |-------|--------|
-| **WASD** | Move the stickman (steering-force model from Movement GDD) |
+| **WASD** | Move the stickman (velocity-lerp model, Movement F1 rev. ADR-0001) |
 | **R** | Reset all stickmen to spawn positions, zero velocity |
 | **SPACE** | Apply a random 1500 px/s impulse to the player (test ragdoll feel) |
+| **1 / 2 / 3** | Fixed knockback toward arena center: 800 / 1200 / 2400 px/s (ADR-0001 validation — **release WASD first**, input pollutes the measurement) |
 | **N** | Spawn an extra bot stickman (up to 3 — perf test for 4-stickman scene) |
 
 ## What to observe
@@ -46,16 +47,43 @@ Subjective check. After playing for ~2 minutes:
 - Does pressing SPACE produce a **visible launch + tumble**? Does the stickman come to rest in ~1.5-2 s after the impulse?
 - Are walls and other stickmen **colliding plausibly** (no clipping, no NaN explosions)?
 
-If feel is OFF, adjust the **@export Movement (steering-force)** values on the Player node in the editor inspector and re-run:
+If feel is OFF, adjust the **@export Movement (velocity-lerp)** values on the Player node in the editor inspector and re-run:
 
 | Knob | Default | Try if "too sluggish" | Try if "too snappy" |
 |---|---|---|---|
 | `MOVE_SPEED` | 400 | 500 | 300 |
-| `STEERING_STRENGTH` | 700 | 1000 | 500 |
+| `STEERING_STRENGTH` | 10 (lerp rate 1/s) | 15 | 8 |
 | `INITIAL_LINEAR_DAMP` | 6.0 | 4.0 | 8.0 |
 | `INITIAL_ANGULAR_DAMP` | 4.0 | 2.5 | 6.0 |
 
 Document the values that feel right for the "PROCEED" recommendation.
+
+## ADDENDUM 2026-07-05 — ADR-0001 no-clamp validation (PENDING RUN)
+
+The hard speed cap was removed from `stickman.gd` per ADR-0001 (Movement GDD F4
+removal). The original 2026-05-17 run validated the lerp **with the cap still
+active** and a single impulse magnitude — this addendum run validates the no-clamp
+configuration. ~10 minutes, editor only (Web re-export not needed).
+
+**Protocol** (release WASD before each measurement; watch the Output console):
+
+1. **Differentiation (the F4 decision)**: from arena center-ish, press **1**, wait
+   for settle, **R**, press **2**, wait, **R**, press **3**. The three launches must
+   read *visibly different* (small nudge → solid shove → dramatic launch).
+2. **Measurement vs prediction**: each impulse prints
+   `[KB-TEST] J=… measured=… predicted=…`. Measured should be within ~±30% of
+   predicted (50 / 75 / 150 px). This validates the F3 designer formula Combat
+   will tune against.
+3. **No runaway (chained knockbacks)**: hammer **3** rapidly 5–10 times. Velocity
+   must stay bounded (launch, not teleport off-screen) and settle normally after.
+4. **Feel regression**: 2 minutes of WASD + SPACE — stop/slide/wall feel must match
+   the 2026-05-17 "all OK" baseline.
+5. **OQ-10 child-rendering repro**: look at the top-left of the arena (150,150).
+   **Purple square visible** = child-of-RigidBody2D renders → issue NOT reproduced
+   (was it a driver/config fluke?). **Missing** = reproduced → production stickman
+   scene must use the sibling-sync pattern. Console prints a reminder.
+
+Record results in `REPORT.md` → "Addendum — 2026-07-05" section.
 
 ### OQ-3 — Web 60 fps with 4 stickmen
 

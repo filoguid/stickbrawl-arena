@@ -1,6 +1,7 @@
 # Prototype Report: Movement + Arena
 
 > **Status**: Authored 2026-05-10. Run + observation completed 2026-05-17. Verdict: **PROCEED**.
+> **Addendum 2026-07-05**: ADR-0001 no-clamp validation harness added — run PENDING (see bottom).
 
 ## Hypothesis
 
@@ -175,3 +176,41 @@ Discoveries from the 2026-05-17 validation run that affect other systems / futur
 9. **Firefox not tested**. Chrome pass deemed representative for Step 1 (PROCEED gate). Schedule Firefox regression before Polish phase, since Firefox historically diverges from Chrome on shader compile timing and Wasm performance.
 
 10. **The `wobble_sprite.gd` helper** (`WobbleSprite.apply_to(node, intensity, phase_seed)`) successfully encapsulates the per-instance shader material ownership pattern. Promote to production as the canonical pattern in the upcoming Shader Material ADR.
+
+---
+
+## Addendum — 2026-07-05: ADR-0001 no-clamp validation (PENDING RUN)
+
+**Why**: the 2026-05-17 PROCEED run validated the velocity-lerp model **with the
+hard speed cap still active** (`stickman.gd` clamped to `V_MAX=400` after the lerp)
+and with a single test impulse magnitude (SPACE, 1500). The Movement GDD revision +
+ADR-0001 (2026-07-05) removed the cap — a configuration never observed. This
+addendum closes that gap before `combat-vertical-slice` builds on it.
+
+**Harness changes** (this is a validation addendum to the same hypothesis, not a
+feature extension — per prototype rules the findings feed the GDD/ADR):
+
+- `stickman.gd`: hard cap removed (per ADR-0001); knockback displacement
+  measurement added (prints measured vs predicted `J/(K+damp)` on settle).
+- `main.gd`: keys **1/2/3** → fixed impulses 800/1200/2400 px/s toward arena
+  center; OQ-10 minimal repro (frozen RigidBody2D + child Polygon2D at 150,150).
+- Protocol: `HOW_TO_RUN.md` → "ADDENDUM 2026-07-05".
+
+**Results** (fill after running):
+
+| Check | Expected | Observed |
+|---|---|---|
+| Differentiation 800/1200/2400 visibly different | nudge → shove → launch | [FILL AFTER RUNNING] |
+| Measured displacement J=800 | ~50 px (±30%) | [FILL AFTER RUNNING] |
+| Measured displacement J=1200 | ~75 px (±30%) | [FILL AFTER RUNNING] |
+| Measured displacement J=2400 | ~150 px (±30%) | [FILL AFTER RUNNING] |
+| Chained key-3 hammering | bounded, settles, no runaway/NaN | [FILL AFTER RUNNING] |
+| WASD/stop/wall feel vs 2026-05-17 baseline | unchanged "all OK" | [FILL AFTER RUNNING] |
+| OQ-10: purple square (child of RigidBody2D) visible? | reproduces = MISSING | [FILL AFTER RUNNING] |
+
+**Verdict**: [FILL AFTER RUNNING — CONFIRM ADR-0001 / RECONSIDER (fallback: ADR-0001
+Alternative 3, excess-preserving steering)]
+
+**Note**: this run does NOT answer OQ-9 (is J/16 dramatic *enough* for Pillar 2) —
+that needs weapons context and stays with `combat-vertical-slice`. This run answers
+"does the mechanism behave as ADR-0001 predicts".
