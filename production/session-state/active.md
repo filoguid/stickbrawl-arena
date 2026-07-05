@@ -3,10 +3,11 @@
 *Last updated: 2026-07-05 (post-FIX-NOW session)*
 
 ## Current Task
-**All 16 FIX-NOW items from the Movement re-review APPLIED (2026-07-05).** NEXT: run
-`/design-review design/gdd/movement.md --depth lean` as the re-check (verify the 16 are closed
-→ systems-index #9 → Approved). Then the other 4 design-reviews (arena / combat / weapons / RSM),
-then `/prototype full-round`.
+**Movement GDD APPROVED (2026-07-05).** 16 FIX-NOW applied (commit 62ef7b6) + lean re-check
+passed (16/16 closed, 0 blocking) → systems-index #9 = Approved. NEXT: the other 4
+design-reviews (arena / combat / weapons / RSM — fresh sessions, parallel OK), then
+`/prototype full-round`. Minor carry-over: add `movement_max_contacts_reported` to
+entities.yaml at next /consistency-check.
 
 ### What was applied this session (source: handoff-2026-07-05.md FIX-NOW list)
 1. `apply_external_impulse` contract reconciled — **canonical: 1-arg method ON the stickman body**
@@ -110,5 +111,5 @@ formal min-spec protocol, dedicated perf-runner build-out, "Jolt is 3D-only" sou
 <!-- STATUS -->
 Epic: Pre-production
 Feature: GDD review & revision
-Task: Movement 16 FIX-NOW applied — running lean re-check
+Task: Movement APPROVED (16/16 closed). Next: 4 GDD reviews (fresh sessions)
 <!-- /STATUS -->

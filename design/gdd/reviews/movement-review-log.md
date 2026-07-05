@@ -4,6 +4,32 @@ Revision history for `design/gdd/movement.md`. Newest entry first.
 
 ---
 
+## Review — 2026-07-05 (lean re-check) — Verdict: APPROVED
+Scope signal: L
+Depth: Lean (closure verification of the same-day full-depth re-review; no specialists —
+independent scrutiny already provided by the 6-specialist + CD pass below)
+Specialists: none (lean re-check per handoff mandate)
+Blocking items: 0 | Recommended: 1 (add `movement_max_contacts_reported` entry to entities.yaml
+at next /consistency-check — GDD lists it as registry candidate, entry not yet created)
+Prior verdict resolved: **Yes — all 16 FIX-NOW items closed** (commit 62ef7b6). Verified item by
+item: (1) apply_external_impulse canonical 1-arg body method across movement/combat/weapons
+(incl. an extra 2-arg form in weapons E15 found during verification); (2) contact_monitor=true +
+max_contacts_reported=4 Locked; (3) single 4×-measured live/corpse multiplier everywhere;
+(4) mass=1.0 Locked with anti-pillar rationale; (5) weapons.md V_MAX→MOVE_SPEED + no-clamp
+bomb-escape rewrite (same-class stale cap prose also fixed in combat GDD 595/622/625 + registry
+bomb/banana notes); (6) OQ-9 → "mechanism resolved, Pillar-2 spectacle OPEN gate"; (7) E16
+chase-absorption; (8) Rule 2b canonical order; (9) solver-lag note + evidence-not-guarantee
+rewording; (10) P02 advisory perf-runner p50/p95, P03 static-check-blocking, F12 isolation
+clause; (11) H1/H3 harness tags [pure logic]/[sim]; (12) F05 bound derived + VQ01 stratification,
+VQ02 = 60px legibility floor; (13) F3 neutral-input example + general form + order note;
+(14) F1 frame-2 fix; (15) damp_mode COMBINE → effective 6.1 documented; (16) Rule 10 vestigial
+prose removed, OQ-6 Resolved.
+Summary: Movement GDD is implementation-ready. 8 GATEs (G1–G8) and 6 DEFERs registered in
+production/session-state/active.md, to be attached to sprint/milestone plans when they exist.
+systems-index #9 → Approved.
+
+---
+
 ## Review — 2026-07-05 (re-review) — Verdict: NEEDS REVISION
 Scope signal: L
 Depth: Full (6 adversarial specialists in parallel + creative-director synthesis)
