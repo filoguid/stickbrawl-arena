@@ -92,6 +92,16 @@ Why composition vs direct parenting: parenting the weapon to the stickman would 
 - **Moment of glory**: blind-swing into a 2-bot cluster catches both at the arc edges. Both spin out in opposite directions — one cartwheels into the pit, the other bounces off a wall. The mop user planned neither outcome; the physics authored the comedy.
 - **Rarity**: Common (Chalk White halo `#E8E3D8`, 35% opacity, 1.5px ring per Art Bible 4.3).
 
+> **✅ Validated 2026-07-05** (`prototypes/combat-vertical-slice`, PROCEED): the committed
+> swing (direction locked at trigger) was A/B-tested against a mouse-tracking variant (arc
+> follows the mouse during the 0.28s window). **Committed wins with evidence**: it enables
+> deliberate 2-hit headshot kills (the aim reward), while tracking dilutes precision into
+> body hits and is perceptually invisible at this window duration. Mouse-tracking: tested
+> and rejected. Pacing playtest-approved ("il ritmo è buono"; ttk ≈ 2.1s via 1 body + 2 head).
+> Tuning note from the same run: **chasing targets absorb knockback faster** than standing
+> ones (their steering fights the shove — measured 21–26 px vs ~35 px at J=700); knockback
+> reads strongest against idle/aiming targets. Corpse launch measured at ~0.87× of J/6.
+
 **Rule 5 — Slingshot — Projectile Pattern**
 
 - **Pickup**: standard

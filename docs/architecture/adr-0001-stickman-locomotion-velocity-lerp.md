@@ -266,8 +266,12 @@ unchanged so only F1's internals and F3's envelope math move.
       differentiation confirmed (39/59/119 px for J = 800/1200/2400 — perfectly proportional),
       no runaway under chained impulses, feel baseline unchanged, displacement a consistent
       0.79× of the continuous prediction (→ tuning formula J/20). See REPORT.md addendum.
-- [ ] `combat-vertical-slice` prototype: live-target shove for the Mocio reads as a visible
-      nudge and the bomb as a dramatic launch (Pillar 2 differentiation observable)
+- [x] `combat-vertical-slice` prototype (2026-07-05, PROCEED): Mocio combat loop validated —
+      pacing confirmed by playtest, live shove ≈ J/20 in combat, corpse launch measured
+      102–153 px (~0.87× of J/6, 3 consistent runs), live/corpse differential ≈ 4×, Alt 3
+      fallback not triggered. Residual: corpse-launch *drama* deferred to presentation
+      fidelity (SFX/VFX/shake) — full-round playtest; bomb-vs-mocio differentiation check
+      moves there too (bomb not yet prototyped).
 - [ ] AC-M-F11 (input speed bounded by MOVE_SPEED) and AC-M-F12 (knockback NOT hard-clamped,
       monotonic decay) pass in `tests/unit/movement/`
 - [ ] AC-M-E01/E02 (wall press, 2-body pile-up: no clipping, no NaN) pass

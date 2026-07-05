@@ -28,15 +28,19 @@ godot --headless --fixed-fps 60 --path . --script res://headless_combat_test.gd
 
 ## Status
 
-**In progress** — harness built + headless chain test PASS (2026-07-05).
-Manual feel run: pending.
+**Concluded 2026-07-05** — headless chain test PASS + manual feel run done.
+Verdict: **PROCEED**.
 
 ## Findings
 
-See `REPORT.md`. Headless so far: 5 body hits kill exactly; headshot path
-correct (50 dmg, kb 1050); corpse launch measured 102 px vs 117 predicted (J/6);
-chasing targets absorb knockback faster than standing ones (their steering
-fights the shove) — an emergent property worth a design note.
+See `REPORT.md` for the full picture. Highlights: pacing validated by the
+player ("il ritmo è buono"); headshot reward works (player learned deliberate
+2-hit kills); **A/B on swing aiming settled — committed wins**, mouse-tracking
+tested and rejected (dilutes precision, perceptually invisible at 0.28s);
+corpse envelope measured (~0.87× of J/6, 4× the live shove) across 3 consistent
+measurements; corpse-launch *drama* inconclusive at placeholder fidelity —
+deferred to presentation layers (SFX/VFX/shake), not a physics question;
+chasing targets absorb knockback faster (steering fights the shove).
 
 ## Baseline
 

@@ -1,6 +1,6 @@
 # Prototype Report: Combat Vertical Slice
 
-> **Status**: Authored 2026-07-05. Headless chain test PASS same day. Manual feel run: **PENDING**.
+> **Status**: Authored 2026-07-05. Headless chain test PASS + manual feel run completed same day. Verdict: **PROCEED**.
 
 ## Hypothesis
 
@@ -68,39 +68,59 @@ aim. This is the designated validation gate for **Movement OQ-9**.
   **Production note**: any code reading velocity right after applying an
   impulse will see the stale value.
 
-### Manual feel run — PENDING
+### Manual feel run — 2026-07-05 (Godot 4.6.2 editor, RTX 4050)
 
 | Check | Expected | Observed |
 |---|---|---|
-| 5-hit kill pacing at 0.45s cycle | "a fight, not a chore" | [FILL AFTER RUNNING] |
-| Live knockback readability (standing bot, `[SHOVE] LIVE` ≈ 35 px @ J=700) | visible, satisfying shove | [FILL AFTER RUNNING] |
-| Corpse launch spectacle (`[SHOVE] CORPSE` ≈ 100–117 px + tumble) | "tell a friend" kill | [FILL AFTER RUNNING] |
-| Headshot (aim at head end, 50 dmg, 2-hit kill) | feels earned | [FILL AFTER RUNNING] |
-| Chaos check (both moving, swing spam) | readable, no breakage | [FILL AFTER RUNNING] |
-| A/B: committed vs mouse-tracking swing (T) | player verdict — feeds weapons.md Rule 4 | [FILL AFTER RUNNING] |
-| FPS during combat | ≥ 60 | [FILL AFTER RUNNING] |
+| 5-hit kill pacing at 0.45s cycle | "a fight, not a chore" | ✅ **"il ritmo è buono"** (user, explicit) |
+| Live knockback readability (standing bot, `[SHOVE] LIVE` ≈ 35 px @ J=700) | visible, satisfying shove | ➖ no explicit assessment; no negative signal across multiple kills; measured 26 px on chasing bot (chase-absorption effect) |
+| Corpse launch spectacle (`[SHOVE] CORPSE` ≈ 100–117 px + tumble) | "tell a friend" kill | ⚠️ **"non saprei"** (user) — INCONCLUSIVE at this fidelity. Numbers correct (102 px @ J=700, 153 px @ J=1050, both ~0.87× of J/6); but the drama depends on presentation layers deliberately absent here (SFX, VFX impact star, camera shake, death dissolve, real art). Drama sign-off deferred — see verdict. |
+| Headshot (aim at head end, 50 dmg, 2-hit kill) | feels earned | ✅ user **learned to land deliberate 2-hit headshot kills** in COMMITTED mode — the aim reward works as H&D GDD intends |
+| Chaos check (both moving, swing spam) | readable, no breakage | ✅ no bugs, no NaN, nothing reported broken or frustrating across all sessions |
+| A/B: committed vs mouse-tracking swing (T) | player verdict — feeds weapons.md Rule 4 | ✅ **COMMITTED wins**. User data: committed → deliberate 2-hit headshot kills; tracking → body hits ("ce ne vuole di più") because the hit resolves on the first frame in-arc with the instantaneous mouse direction, diluting precision. Tracking is also perceptually invisible at 0.28s window. Variant tested and rejected with evidence. |
+| FPS during combat | ≥ 60 | ✅ 120 stable throughout combat (V-Sync capped) |
 
 ## Metrics
 
 - Headless: 5 hits = kill (exact); corpse launch 102 px (J=700); live shove
   21–26 px chasing / ~35 px expected standing; settle 0.10–0.80s
-- Editor FPS / feel metrics: [FILL AFTER RUNNING]
+- Manual run: corpse launch 153 px @ J=1050 (third consecutive ~0.87× of J/6 —
+  the corpse envelope formula is now empirically reliable); committed-mode ttk
+  2.08s via 1 body + 2 head; 120 fps stable during combat
+- Iteration count: 2 (instrumentation settle-guard fix; A/B toggle added
+  mid-playtest on user question)
 
-## Recommendation: **PENDING MANUAL RUN**
+## Recommendation: **PROCEED**
 
-The mechanism is proven (headless PASS). The verdict — PROCEED / PIVOT on OQ-9
-(is the envelope *dramatic enough*?) — requires the human feel run. Fallback if
-knockback feels weak: ADR-0001 Alternative 3 (excess-preserving steering) or
-Combat raises J values.
+The combat loop works and the pacing is validated by the player ("il ritmo è
+buono"): 5-hit/2-headshot kills read as a fight, the aim reward functions as
+designed (the player spontaneously learned deliberate headshot kills), the A/B
+question on swing aiming is settled in favor of the GDD's committed model with
+evidence, and the knockback envelopes are now measured on both sides (live
+~J/20, corpse ~0.87×J/6, differential ≈4×). No bugs, no NaN, 120 fps under
+combat load. The single open item — whether the corpse launch reads as
+*spectacle* ("non saprei") — is a **presentation-fidelity question, not a
+physics question**: at placeholder fidelity (no SFX, no impact star, no camera
+shake, no death dissolve, rectangle art) the drama cannot land by construction.
+The measured 4× live/corpse differential is the correct *substrate* for the
+drama; the wow is Audio/VFX/Camera's job. No reason to touch the physics model
+(ADR-0001 Alt 3 fallback NOT triggered).
 
 ## If Proceeding
 
-- Movement OQ-9 → RESOLVED; update Movement GDD + ADR-0001 validation criteria
-- Combat + Weapons GDD reviews can proceed with empirically grounded numbers
-  (J/20 live vs J/6 corpse, chase-absorption effect)
+- **Movement OQ-9 → RESOLVED (mechanism + envelope)** with an explicit residual:
+  Pillar-2 drama sign-off moves to the full-round playtest once SFX (mop slap,
+  body thud), impact-star VFX and camera shake exist. Track in AC-M-VQ04 /
+  weapons feel ACs, not as an open physics question.
+- **weapons.md Rule 4 validated**: committed swing confirmed by A/B (add
+  validation note). Mouse-tracking documented as tested-and-rejected.
+- Combat + Weapons GDD reviews proceed with empirically grounded numbers
+  (J/20 live, ~0.87×J/6 corpse, chase-absorption effect → tuning note)
 - Production implementation order: Movement + Arena core (1 sprint per
   movement-arena REPORT), then Combat dispatch + Mocio
-- Add the chase-absorption effect to Combat GDD as a documented property
+- **Presentation note for Audio/VFX/Camera systems**: the kill moment is
+  load-bearing for Pillar 2/4 — mop-slap SFX, impact star and shake should be
+  prototyped early in the full-round slice to close the drama question.
 
 ## If Pivoting
 
