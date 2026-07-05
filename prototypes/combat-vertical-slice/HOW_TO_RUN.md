@@ -28,6 +28,7 @@
 |-------|--------|
 | **WASD** | Move |
 | **LMB (mouse)** | Mocio swing toward the mouse cursor (80° arc, 90 px reach, 0.45s cycle) |
+| **T** | A/B swing mode: COMMITTED (GDD default, direction locks at click) vs MOUSE-TRACKING (arc follows the mouse during the 0.28s window) |
 | **B** | Toggle bot chase on/off (off = standing target for clean measurements) |
 | **K** | Respawn the bot (fresh 100 HP) |
 | **R** | Reset both stickmen + counters |
@@ -52,6 +53,11 @@ Watch the Output console for `[HIT]`, `[KILL]`, `[SHOVE]` lines.
    should fire → 2-hit kill. Does landing it feel earned?
 5. **Chaos check**: turn chase back on (B), fight while both of you are moving,
    spam swings mid-knockback. Anything unreadable, unfair, or broken?
+6. **A/B — swing aiming** (playtest question raised 2026-07-05): kill the bot a
+   couple of times in COMMITTED mode (default), press **T**, kill it a couple of
+   times in MOUSE-TRACKING mode. Which one feels better? Does tracking make the
+   Mocio too strong / turn it into a lawnmower, or does committed feel clunky?
+   The verdict feeds weapons.md Rule 4.
 
 ## Headless auto-test (already passing — regression check)
 

@@ -61,6 +61,11 @@ var _hits_on_bot := 0
 var _first_hit_time_ms := 0
 var _kills := 0
 
+# A/B feel toggle (playtest question 2026-07-05): committed swing (default,
+# per weapons.md Rule 4 — direction locks at click) vs mouse-tracking swing
+# (arc follows the mouse during the 0.28s window). T toggles.
+var swing_tracks_mouse := false
+
 @onready var fps_label: Label
 @onready var combat_label: Label
 @onready var controls_label: Label
@@ -111,6 +116,9 @@ func _input(event: InputEvent) -> void:
 				_hits_on_bot = 0
 				_first_hit_time_ms = 0
 				print("[Main] bot respawned (fresh 100 HP)")
+			KEY_T:
+				swing_tracks_mouse = not swing_tracks_mouse
+				print("[A/B] swing mode: %s" % ("MOUSE-TRACKING (arc follows mouse during the window)" if swing_tracks_mouse else "COMMITTED (GDD default — direction locks at click)"))
 
 
 # ============================================================
@@ -160,6 +168,12 @@ func _update_swing(delta: float) -> void:
 		_swing_active = false
 		swing_arc.visible = false
 		return
+
+	# A/B variant: the arc (and the hit test) follows the mouse mid-swing
+	if swing_tracks_mouse and player.state == player.State.ACTIVE:
+		var to_mouse := get_global_mouse_position() - player.global_position
+		if to_mouse != Vector2.ZERO:
+			_swing_dir = to_mouse.normalized()
 
 	# Visual: fan follows the player, sweeps across the arc during the window
 	swing_arc.visible = true
@@ -436,7 +450,7 @@ func _build_hud() -> void:
 	controls_label.add_theme_color_override("font_color", Color(0.18, 0.21, 0.38))
 	controls_label.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.7))
 	controls_label.add_theme_constant_override("outline_size", 3)
-	controls_label.text = "WASD: move  |  LMB: Mocio swing (aim with mouse)  |  B: bot chase on/off  |  K: respawn bot  |  R: reset  |  SPACE: self-kb"
+	controls_label.text = "WASD: move  |  LMB: Mocio swing (aim w/ mouse)  |  T: A/B committed vs mouse-tracking  |  B: bot chase  |  K: respawn bot  |  R: reset  |  SPACE: self-kb"
 	hud.add_child(controls_label)
 
 

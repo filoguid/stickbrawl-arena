@@ -77,6 +77,7 @@ aim. This is the designated validation gate for **Movement OQ-9**.
 | Corpse launch spectacle (`[SHOVE] CORPSE` ≈ 100–117 px + tumble) | "tell a friend" kill | [FILL AFTER RUNNING] |
 | Headshot (aim at head end, 50 dmg, 2-hit kill) | feels earned | [FILL AFTER RUNNING] |
 | Chaos check (both moving, swing spam) | readable, no breakage | [FILL AFTER RUNNING] |
+| A/B: committed vs mouse-tracking swing (T) | player verdict — feeds weapons.md Rule 4 | [FILL AFTER RUNNING] |
 | FPS during combat | ≥ 60 | [FILL AFTER RUNNING] |
 
 ## Metrics
