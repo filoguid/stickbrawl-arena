@@ -4,6 +4,36 @@ Revision history for `design/gdd/movement.md`. Newest entry first.
 
 ---
 
+## Review — 2026-07-05 (re-review) — Verdict: NEEDS REVISION
+Scope signal: L
+Depth: Full (6 adversarial specialists in parallel + creative-director synthesis)
+Specialists: game-designer, systems-designer, gameplay-programmer, godot-specialist, qa-lead, performance-analyst; senior: creative-director
+Blocking items: 16 FIX-NOW | Gates: 8 | Deferred: 6 | Recommended: —
+Prior verdict resolved: Yes — the 2026-05-17 blockers (F1, F4, gravity_scale) are confirmed genuinely fixed; core physics architecture (velocity-lerp / no-clamp / gravity) endorsed UNANIMOUSLY by all 6 specialists + CD.
+
+Summary [creative-director]: No design rework needed — the failure surface is the *surroundings*.
+Top issues: (1) `apply_external_impulse` contract broken 3 ways across movement/combat/weapons
+(one-arg method vs `stickman.movement.…` child-node path vs two-arg form — guaranteed runtime
+break on the corpse-launch path Pillar 4 rides on); (2) `contact_monitor`/`max_contacts_reported`
+never specified → F5 body-thud silently cannot fire, zero empirical validation; (3) three
+mutually inconsistent live/corpse multipliers (2.7×/3.3×/4×) across movement.md+ADR-0001 →
+reconcile to measured 4×; (4) mass omitted from F2/F3 → CD ruling: Lock mass=1.0 (also serves
+the "flat combat balance" anti-pillar); (5) weapons.md V_MAX references stale post-cap-removal
+(L91/129/139/645/646 — flagged for Weapons review); (6) OQ-9 reframed: "MECHANISM RESOLVED —
+Pillar-2 spectacle is an OPEN validation gate"; (7) chase-absorption needs a formal edge case
+(intended physics, balance ruling deferred to Combat/Bot-AI tuning); (8) AC repairs: P02
+wall-clock→advisory/perf-runner, P03 concrete recipe, F12 isolation clause, Logic-vs-Integration
+re-bucketing, F05/VQ01 reconciliation, VQ02 derived from legibility (≥60px), solver-lag honesty
+note on E1/E2/F08/F09.
+Adjudications: performance-analyst's MAJOR downgraded (measurement gaps ≠ design defect) but
+perf sweeps promoted to hard GATEs (uncapped V-Sync-off sweep + integrated-GPU smoke = blocking
+preconditions to close the Movement implementation epic). Review's own scope creep contained:
+6 specialist proposals DEFERRED (perf-runner harness, physics-2d reference doc, formal min-spec
+protocol, AC-M-F15, Jolt citation, throttling/RSM reconciliation).
+Full fix list (30 items classified FIX-NOW/GATE/DEFER): see handoff 2026-07-05 + CD synthesis.
+
+---
+
 ## Revision — 2026-07-05 — All findings resolved (pending re-review)
 
 Resolves the 2026-05-17 review (3 blocking + 4 recommended). ADR-0001 created

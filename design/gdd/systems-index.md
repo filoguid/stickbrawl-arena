@@ -28,7 +28,7 @@ The systems are ordered by the four pillars: every Foundation system enables *Ca
 | 6 | VFX / Particles (inferred) | Core | MVP | Not Started | — | (no shader inheritance — particles use CPUParticles2D unshaded; concept-level dep only) |
 | 7 | Health & Damage (inferred) | Gameplay | MVP | Designed (pending review) | design/gdd/health-damage.md | — |
 | 8 | Arena / Map Loader | Core | MVP | Designed (pending review) | design/gdd/arena-map-loader.md | Crayon Wobble Shader |
-| 9 | Movement (Ragdoll Physics) | Gameplay | MVP | Revised 2026-07-05 (pending re-review; ADR-0001) | design/gdd/movement.md | Input, Camera/View, Health & Damage |
+| 9 | Movement (Ragdoll Physics) | Gameplay | MVP | NEEDS REVISION (re-review 2026-07-05: core physics APPROVED unanimously, 16 FIX-NOW edits — see review log) | design/gdd/movement.md | Input, Camera/View, Health & Damage |
 | 10 | Combat / Hit Detection | Gameplay | MVP | Designed (pending review) | design/gdd/combat-hit-detection.md | Movement, Health & Damage, VFX, Camera/View, Audio, Crayon Wobble Shader, Weapons |
 | 11 | Stickman Spawning (inferred) | Gameplay | MVP | Not Started | — | Arena, Movement |
 | 12 | Round State Machine | Core | MVP | Designed (pending review) | design/gdd/round-state-machine.md | Health & Damage, Save/Load, Camera, Audio, Arena, Weapons, Bot AI, Stickman Spawning |
