@@ -110,7 +110,7 @@ SFX has no state — every call is fire-and-forget.
 | **Round State Machine** | Calls `AudioBus.play_music(track)` on round start; calls `AudioBus.play_sting(victory_sting)` on kill-shot | Push |
 | **Pre/Post-Round Screens** | Listens for `sting_completed` signal to chain animation timing | Pull (signal) |
 | **Camera/View** | INDIRECT — sets `Engine.time_scale = 0.05` which Audio responds to automatically (no direct call) | None |
-| **Arena / Map Loader** | Each arena scene specifies its music track (a `String` resource path) loaded by Audio on round start | Pull (config) |
+| **Arena / Map Loader** | Each arena scene exposes `@export var music_track: AudioStream` on its root; after `arena_loaded`, RSM reads it and calls `AudioBus.play_music(arena.music_track)` — matching the `play_music(track: AudioStream)` API below (contract aligned 2026-07-05; the earlier "String resource path" wording contradicted the API signature) | Pull (config) |
 | **Main Menu (V1)** | Will call `play_music(menu_theme)` on menu enter | Future |
 | **Settings/Pause Menu (V1)** | Will call `AudioServer.set_bus_volume_db(bus_idx, db)` for volume sliders | Future |
 

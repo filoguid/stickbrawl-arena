@@ -4,6 +4,31 @@ Revision history for `design/gdd/combat-hit-detection.md`. Newest entry first.
 
 ---
 
+## Revision — 2026-07-05 — All findings resolved (pending re-check)
+
+Resolves the 2026-07-05 review (5 blocking + 8 recommended + nice-to-haves). Applied by a
+revision subagent + central completion (agent interrupted by session limit before reporting).
+
+1. **AOE impulse model = dead-only** (lead ruling): live targets get damage+knockback exclusively
+   via `apply_damage`; only corpses get `apply_external_impulse`. AC-HD-03 rewritten (N
+   apply_damage + M impulse, mutually exclusive); AC-FF-01 rewritten (live thrower: apply_damage
+   only, completed centrally); E8 updated; movement.md Rule 10/E5 aligned (central edit).
+2. **AOE audio codified in Rule 7**: per-target hit SFX suppressed for AOE; bomb_explode exactly
+   once; AC-RD-03 + E8 SFX budget redone (1 SFX per detonation).
+3. **Damage pass-through**: `weapon.base_damage` passed untouched; H&D owns the 2.5× multiplier;
+   bogus `_compute_damage # F4` reference removed.
+4. **Overlap-on-enable → deferred one-physics-frame poll** (Rule 4.3 + F5 pseudocode + AC-SH-04);
+   engine re-entry emission noted as implementation-verify.
+5. **Stale refs purged**: Weapons/RSM marked authored; F2/F3 examples on authored values (R=160,
+   D_max=100, D_min=20); K_max range → [600, 2400]; Rule 9 stat-disruptor row → thrown projectile
+   + floor peel.
+6. OQ-COM-01 → RESOLVED (RSM DRAW); OQ-COM-09 → RESOLVED (banana base_damage=3).
+7. AC harness tagging [pure logic]/[sim]/[static analysis] adopted; AC-PF-03 → static check;
+   chase-absorption + ≥3-frame settle guard folded into tuning/test guidance; recommended 1-8 and
+   nice-to-haves applied.
+
+---
+
 ## Review — 2026-07-05 — Verdict: NEEDS REVISION
 Scope signal: M
 Depth: Lean (single-session reviewer subagent, no specialist panel)

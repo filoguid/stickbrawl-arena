@@ -1,15 +1,15 @@
 # Round State Machine
 
-> **Status**: In Design
+> **Status**: In Design (revised 2026-07-05 — review blockers resolved, pending re-check)
 > **Author**: Francesco Guidieri + game-designer (orchestrator) + systems-designer + creative-director + qa-lead
-> **Last Updated**: 2026-05-10
+> **Last Updated**: 2026-07-05
 > **Implements Pillar**: Round Veloci, Decisioni Grosse (Pillar 3) — primary; Vittoria Che Si Sente (Pillar 4) — primary
 > **System Layer**: Core Gameplay
 > **Priority Tier**: MVP
 
 ## Overview
 
-The **Round State Machine (RSM)** is the lifecycle conductor of Stickbrawl Arena: it owns the round arc (2-3 minutes from drop-in to kill-shot), the match arc (best-of-3, first to 2 wins), and the breaks between (kill-shot freeze, post-round display, next-round transition). RSM is a deterministic 6-state FSM (`MatchSetup → RoundIntro → Fighting → KillShot → PostRound → MatchEnd`) plus a `PAUSED` overlay flag. It coordinates 6 downstream systems via signals: it calls `Arena.request_load`/`request_unload`, calls `Camera.kill_shot_freeze`, calls `Audio.play_music` (once per match) and `play_sting` (once per round), emits `round_started`/`round_ended` for Weapons spawn/cleanup, emits `danger_zone_phase_changed` for the Danger Zone system, observes `H&D.died` to detect last-man-standing, and persists `match_id` + `total_wins` to Save/Load. RSM owns the round timer (180s hard timeout), the Danger Zone schedule (60/90/120s phase boundaries with a 0.75× tempo factor on round 3), the simultaneous-deaths arbitration (DRAW = no win credited), and the timeout resolution (highest-HP wins; ties = DRAW). RSM does NOT own the visual treatment of the kill-shot, post-round screens, or trophy slam — those belong to Pre/Post-Round Screens (system #18) which subscribes to RSM's signals. The 6-state separation keeps RSM compact: per-state behavior tables, transition rules, and signal contracts fit on one page each, keeping the round lifecycle legible across the entire codebase.
+The **Round State Machine (RSM)** is the lifecycle conductor of Stickbrawl Arena: it owns the round arc (2-3 minutes from drop-in to kill-shot), the match arc (best-of-3, first to 2 wins), and the breaks between (kill-shot freeze, post-round display, next-round transition). RSM is a deterministic 7-state FSM (`MatchSetup → RoundIntro → Fighting → KillShot → PostRound → MatchEnd`, plus a terminal `Error` state for unrecoverable load failures) plus a `PAUSED` overlay flag. It coordinates 7 surrounding systems via signals: it calls `Arena.request_load`/`request_unload`, calls `Camera.kill_shot_freeze`, calls `Audio.play_music` (once per match) and `play_sting` (once per round), emits `round_started`/`round_ended` for Weapons spawn/cleanup, emits `danger_zone_phase_changed` for the Danger Zone system, observes `H&D.died` to detect last-man-standing, and persists `match_id` + `total_wins` to Save/Load. RSM owns the round timer (180s hard timeout), the Danger Zone schedule (60/90/120s phase boundaries with a 0.75× tempo factor on round 3), the simultaneous-deaths arbitration (DRAW = no win credited), and the timeout resolution (highest-HP wins; ties = DRAW). RSM does NOT own the visual treatment of the kill-shot, post-round screens, or trophy slam — those belong to Pre/Post-Round Screens (system #18) which subscribes to RSM's signals. The per-state separation keeps RSM compact: per-state behavior tables, transition rules, and signal contracts fit on one page each, keeping the round lifecycle legible across the entire codebase.
 
 ## Player Fantasy
 
@@ -50,9 +50,9 @@ If yes, RSM is doing its job: the F6 tempo acceleration, the player's accumulate
 
 ### Core Rules
 
-**Rule 1 — The 6-State FSM (no Danger Zone state)**
+**Rule 1 — The 7-State FSM (no Danger Zone state)**
 
-RSM is a deterministic, non-reentrant FSM with exactly 6 named states:
+RSM is a deterministic, non-reentrant FSM with exactly 7 named states:
 
 1. `MATCH_SETUP` — pre-match init
 2. `ROUND_INTRO` — per-round drop-in (stickmen frozen, intro circle expanding)
@@ -60,8 +60,9 @@ RSM is a deterministic, non-reentrant FSM with exactly 6 named states:
 4. `KILL_SHOT` — climactic freeze-frame (camera freeze + sting)
 5. `POST_ROUND` — results display + match-end check
 6. `MATCH_END` — match victory/defeat screen
+7. `ERROR` — terminal error state (unrecoverable arena load failure — see Rule 13)
 
-`PAUSED` is NOT a 7th state — it is a boolean overlay flag (`_is_paused: bool`) assertable in any state EXCEPT `KILL_SHOT`. See Rule 7 for full pause semantics.
+`PAUSED` is NOT an 8th state — it is a boolean overlay flag (`_is_paused: bool`) assertable in any state EXCEPT `KILL_SHOT` and `ERROR`. See Rule 8 for full pause semantics.
 
 The Danger Zone is implemented as a **flag/phase WITHIN `FIGHTING`** (`danger_zone_active: bool`, `danger_zone_phase: SAFE/WARNING/CLOSING/LETHAL`), NOT a separate state. Rationale: a 7th state would double the FSM transition table without functional gain — the Danger Zone system independently owns its own behavior; RSM only owns the phase-boundary signaling.
 
@@ -69,10 +70,11 @@ The Danger Zone is implemented as a **flag/phase WITHIN `FIGHTING`** (`danger_zo
 
 Entered exactly once per match.
 
-- Increments `match_id` via `SaveLoad.set("match_id", match_id + 1); SaveLoad.save()`.
-- Resets `round_index = 0`, `wins_per_stickman = {player: 0, bot_a: 0, bot_b: 0, bot_c: 0}`.
+- **Defensive unload-if-loaded (idempotent guard)**: calls `arena_loader.request_unload()` FIRST. If the loader is `Idle`, this is a no-op (per Arena edge-case handling — no error). If an arena is still loaded (the match-over path leaves the previous arena loaded through MATCH_END — see Rule 6 / E20), RSM awaits `arena_unloaded` before proceeding.
+- Increments `match_id` via `SaveLoad.set("match_id", match_id + 1); SaveLoad.save()` (`save()` returns `bool` — failure handling per E8).
+- Resets `round_index = 0`, `wins_per_stickman = {player: 0, bot_a: 0, bot_b: 0, bot_c: 0}` (names are readability aliases for canonical stickman indices 0–3; 0 = player).
 - Calls `arena_loader.request_load("arena_01")` (MVP single-arena constant).
-- Awaits `arena_loaded` signal.
+- Awaits `arena_loaded` signal. On `arena_load_failed`: retry-once-then-ERROR policy per Rule 13.
 - After `arena_loaded`: calls `AudioBus.play_music(arena_scene.music_track)` (track resource path read from arena scene's exported field).
 - Calls `Bot_AI.match_started()` — bots initialize for round 0.
 
@@ -86,7 +88,9 @@ Entered exactly once per match.
 
 Per-round "curtain-up" state.
 
+- **Await arena FIRST**: if the arena for this round is not yet loaded (i.e., `arena_loaded` has not yet been received for the most recent `request_load` — the POST_ROUND exit issues `request_load` and transitions here while the load may still be in flight), RSM awaits `arena_loaded` BEFORE doing anything else. Stickmen are never spawned against an unloaded arena. On `arena_load_failed` during this await: retry-once-then-ERROR policy per Rule 13.
 - Calls `Stickman_Spawner.spawn_all(arena_loader.get_stickman_spawn_points())`. All 4 stickmen instantiate at their per-round-rotated spawn markers (per Arena F1). HP=100, `held_weapon=null`.
+- **Parenting contract (pinned)**: `spawn_all` MUST add each stickman as a child of the **arena scene root**. This is the contract movement.md relies on ("scene unload frees the RigidBody2D nodes"): when RSM unloads the arena at POST_ROUND exit, all stickman `RigidBody2D` nodes are freed with it — no orphaned stickmen, no round-2 duplicates. See the Stickman Spawning forward contract in the Bidirectional Consistency Note.
 - All stickman `RigidBody2D.freeze = true` — visible but immovable.
 - RSM instantiates the **expanding circle** node at `arena_loader.get_arena_center()`. Circle Tweens from 0 radius to `arena_loader.get_arena_bounds()` over `ROUND_INTRO_DURATION = 2.0s` scaled time. (Per Arena V/A negative-requirements: circle owned by RSM, NOT Arena.)
 - Plays `AudioBus.play_sting("round_intro_scratch")` once at the start.
@@ -103,7 +107,7 @@ Primary gameplay state. The 2-2.5 minute combat phase.
 **On entry**:
 - All `RigidBody2D.freeze = false`.
 - Reset `_round_timer = 0.0` (scaled time).
-- Set `danger_zone_phase = SAFE`.
+- Reset internal `danger_zone_phase = SAFE` — **bookkeeping only, no emission**. RSM does NOT emit `danger_zone_phase_changed(SAFE)` at round start; the Danger Zone system performs its own reset to SAFE on receiving `round_started` (see Interactions + Bidirectional Consistency Note).
 - Emit `round_started(round_index)` — Weapons spawns 4 weapons via W-F7 distribution; Bot AI begins evaluation.
 - Connect to `H&D.died` for all 4 stickmen.
 
@@ -117,8 +121,8 @@ Primary gameplay state. The 2-2.5 minute combat phase.
 **Allowed**: full player input, Bot AI, physics, weapon pickup/use, damage, knockback, ESC pause.
 
 **Exit**:
-- `alive_count == 1` (one survivor) → `KILL_SHOT` with `_round_winner = survivor`.
-- `alive_count == 0` (all-die simultaneously) → `KILL_SHOT` with `_round_winner = null` (DRAW path; freeze still plays cinematically).
+- `alive_count == 1` (one survivor) → `KILL_SHOT` with `_round_winner = survivor's stickman index (int 0–3)`.
+- `alive_count == 0` (all-die simultaneously) → `KILL_SHOT` with `_round_winner = NO_WINNER (-1)` (DRAW path; freeze still plays cinematically).
 - Timeout (`_round_timer >= 180s` with `alive_count > 1`) → `POST_ROUND` DIRECTLY (skip `KILL_SHOT` — timeout is administrative, not cinematic). Winner determined by Formula F5.
 
 **Rule 5 — `KILL_SHOT` Behavior**
@@ -138,25 +142,30 @@ Climactic freeze-frame state.
 
 **Defensive timeout**: if `freeze_completed` doesn't fire within `KILL_SHOT_FREEZE_SAFETY = 2.0s` real time, RSM logs error and transitions to `POST_ROUND` anyway (prevents stuck state).
 
-**Exit**: `KILL_SHOT_DISPLAY_DURATION` timer expires → credit win (`wins_per_stickman[_round_winner] += 1` if winner != null) → transition to `POST_ROUND`.
+**Exit**: `KILL_SHOT_DISPLAY_DURATION` timer expires → credit win (`wins_per_stickman[_round_winner] += 1` if `_round_winner != NO_WINNER`) → transition to `POST_ROUND`.
 
 **Rule 6 — `POST_ROUND` Behavior**
 
-Results + match-end check.
+Results + match-end check. This rule is the **canonical arena reload ordering** — the Transition Table mirrors it exactly.
 
-**On entry**:
-- Evaluate match-end (Formula F3): if any stickman has `wins >= WINS_TO_WIN_MATCH (2)` → transition to `MATCH_END`.
-- If round_index == 2 AND no winner has 2 wins → 1-1-1 type DRAW → transition to `MATCH_END` with `match_winner = null`.
+**On entry** (round_index is still PRE-increment — F3 is evaluated against the round that just ended):
+- Evaluate match-end (Formula F3): if any stickman has `wins >= WINS_TO_WIN_MATCH (2)` → transition to `MATCH_END` synchronously. **No unload, no reload on this path** — the arena stays loaded through MATCH_END (backdrop for the result screen); the next MATCH_SETUP's defensive unload-if-loaded guard (Rule 2) frees it.
+- If round_index == 2 AND no stickman has 2 wins → 1-1-1 type DRAW → transition to `MATCH_END` with `match_winner = NO_WINNER` (same no-unload path).
 - Otherwise: emit `post_round_started(winner, wins_table, was_timeout, round_index)` — Pre/Post-Round Screens renders results overlay.
-- Call `arena_loader.request_unload()`. Await `arena_unloaded` signal (typically 1 frame).
-- Increment `round_index += 1`.
 - Start `POST_ROUND_DISPLAY_DURATION = 3.0s` timer.
 
 **Allowed**: ESC pause. **Blocked**: all gameplay.
 
 **Music continues** — same track plays through the gap, no restart per round.
 
-**Exit**: `POST_ROUND_DISPLAY_DURATION` timer expires → `ROUND_INTRO` (next round). Auto-advance — no player key required in MVP.
+**On exit (next-round path — display timer expired, match NOT over)**, in this exact order:
+1. Call `arena_loader.request_unload()` — frees the arena scene AND all stickmen parented to it (Rule 3 parenting contract).
+2. Await `arena_unloaded` signal (typically 1 frame).
+3. Increment `round_index += 1`.
+4. Call `arena_loader.request_load("arena_01")` — same arena, re-instantiated (per Arena Rule 4); the loader reads the freshly incremented `round_index` for F1 spawn rotation.
+5. Transition to `ROUND_INTRO`, which awaits `arena_loaded` before spawning (Rule 3).
+
+**Exit**: as above → `ROUND_INTRO` (next round). Auto-advance — no player key required in MVP.
 
 **Rule 7 — `MATCH_END` Behavior**
 
@@ -170,17 +179,25 @@ Match result screen.
 
 **Allowed**: ESC pause. **Blocked**: gameplay.
 
+**Arena lifecycle note**: the arena from the final round remains loaded through MATCH_END (no unload on the POST_ROUND → MATCH_END path — Rule 6). The next MATCH_SETUP begins with the idempotent unload-if-loaded guard (Rule 2) before issuing its own `request_load`.
+
 **Exit**: `MATCH_END_DISPLAY_DURATION = 4.0s` timer expires → transition to `MATCH_SETUP` (auto-restart in MVP; V1 adds Play Again / Main Menu UI).
 
 **Rule 8 — Pause Semantics (`_is_paused` flag overlay)**
 
-ESC press triggers `Input.is_action_just_pressed(&"pause")` — handled by RSM's `_input(event)` callback (which runs regardless of `Engine.time_scale` or `get_tree().paused`).
+**The RSM node runs `process_mode = PROCESS_MODE_ALWAYS`. This is load-bearing, not optional.** Under Godot's default `PROCESS_MODE_PAUSABLE`, a paused tree stops delivering `_input`, `_process`, AND `_physics_process` to the node — so a PAUSABLE RSM that sets `get_tree().paused = true` would never receive the second ESC press and the first pause would be permanent (deadlock). `PROCESS_MODE_ALWAYS` keeps RSM's `_input` and `_physics_process` running while the rest of the tree is paused; that is what makes unpausing possible.
 
-**In states `MATCH_SETUP, ROUND_INTRO, FIGHTING, POST_ROUND, MATCH_END`**: pause allowed. `get_tree().paused = true`. `_is_paused = true`. Game tree pauses (all `_process` and `_physics_process` halt). Music continues (Audio is unaffected by `get_tree().paused` per Audio GDD).
+ESC press is handled in RSM's `_input(event)` callback via `event.is_action_pressed(&"pause")` (idiomatic — match the action on the delivered event, not `Input.is_action_just_pressed` polling).
+
+**In states `MATCH_SETUP, ROUND_INTRO, FIGHTING, POST_ROUND, MATCH_END`**: pause allowed. `get_tree().paused = true`. `_is_paused = true`. Game tree pauses (all PAUSABLE nodes' `_process` and `_physics_process` halt). Music continues (Audio is unaffected by `get_tree().paused` per Audio GDD).
 
 **In state `KILL_SHOT`**: pause BLOCKED. ESC silently consumed. The 0.4s + 1.6s cinematic must complete.
 
-**Resume**: ESC press again OR Pause Menu emits `resume_requested` → `get_tree().paused = false`, `_is_paused = false`. RSM resumes from same state with same timer values (Godot pause respects pause_mode and timers freeze automatically).
+**In state `ERROR`**: pause is meaningless — ESC silently consumed (terminal state, Rule 13).
+
+**RSM's own timers do NOT freeze automatically.** Because RSM is `PROCESS_MODE_ALWAYS`, its `_physics_process` keeps running during pause. All RSM state timers (`ROUND_INTRO_DURATION`, `KILL_SHOT_DISPLAY_DURATION`, `POST_ROUND_DISPLAY_DURATION`, `MATCH_END_DISPLAY_DURATION`, `KILL_SHOT_FREEZE_SAFETY`, `_round_timer`) are therefore implemented as **manual delta accumulation inside RSM's `_physics_process`, guarded by `if _is_paused: return`** — NOT as `SceneTreeTimer`s or `Timer` nodes. The `_is_paused` guard (F7) is ESSENTIAL — it is the only thing that freezes RSM timers during pause. Manual accumulation also makes every timer deterministic and clock-injectable (see `time_provider` in Shared Resources), per coding standards (DI over singletons, no wall-clock tests).
+
+**Resume**: ESC press again OR Pause Menu emits `resume_requested` → `get_tree().paused = false`, `_is_paused = false`. RSM resumes from same state with same timer values: game-tree PAUSABLE nodes freeze/resume automatically via `get_tree().paused`; RSM's own timers freeze/resume via the `_is_paused` guard.
 
 **Browser focus loss**: RSM connects to `get_viewport().focus_exited`. On focus lost in any pause-allowed state → apply same pause logic. On focus regained → resume. Resolves Movement OQ-08.
 
@@ -199,12 +216,14 @@ func _on_died(victim: Stickman, killer: Stickman, was_headshot: bool, killing_bl
 func _check_win_condition() -> void:
     if _state != State.FIGHTING: return
     if _alive_count == 1:
-        _round_winner = _alive_stickmen_remaining()[0]
+        _round_winner = _first_alive_index()  # int stickman index 0-3
         _transition_to(State.KILL_SHOT)
     elif _alive_count == 0:
-        _round_winner = null  # DRAW
+        _round_winner = NO_WINNER  # -1 = DRAW
         _transition_to(State.KILL_SHOT)
 ```
+
+**`_round_winner` canonical type**: `int` — the winning stickman's index (0 = player, 1–3 = bot_a/b/c), with sentinel `NO_WINNER = -1` for DRAW/none. Rule 5's win credit, F4, F5, and every signal payload carrying a `winner` field use this same convention. (Design-doc prose may say "player"/"bot_a" for readability — those are aliases for indices 0–3.)
 
 **Result**: simultaneous deaths produce a DRAW round (no win credited) when all remaining stickmen die in the same frame. This is more legible than first-processed-signal arbitrary attribution (Combat OQ-COM-01 fallback). Pillar 1: the player can SEE that two stickmen died together; "nobody won that one" is the honest result.
 
@@ -237,66 +256,92 @@ In round 3 (when `round_index == 2`, i.e., the deciding round of a 1-1 match), D
 | Phase | Standard (round 0, 1) | Round 3 |
 |---|---|---|
 | WARNING | 60s | 45s |
-| CLOSING | 90s | 68s |
+| CLOSING | 90s | 67.5s |
 | LETHAL | 120s | 90s |
 | HARD_TIMEOUT | 180s | 180s (NOT scaled) |
+
+**Canonical value note**: the Round-3 CLOSING boundary is **67.5 s** (90 × 0.75) everywhere in logic, formulas, tests, and the entity registry. If a UI element displays this value, it MAY round to "68" — that rounding is **display-only** (round-half-up to integer seconds) and never feeds back into logic or assertions.
 
 Rationale: round 3 of a 1-1 match is the deciding game. Heightened pressure is thematically appropriate (Pillar 4 + creative-director's "Round 3 is a reckoning" framing). Round 1 and round 2 (in a 1-0 series) are normal-paced. The hard-timeout stays at 180s regardless — the 180s ceiling is a safety, not a compression target.
 
 If the match ends 2-0 (no round 3): factor never applies.
 
+**Rule 13 — `ERROR` State & Arena Load-Failure Policy**
+
+Applies wherever RSM issues `request_load` and the loader answers with `arena_load_failed(reason)` — i.e., in `MATCH_SETUP` (initial load) and during `ROUND_INTRO`'s arena await (load issued at POST_ROUND exit).
+
+**Retry policy**:
+1. **First consecutive failure**: log a warning, immediately re-issue `request_load("arena_01")` — exactly ONE retry (`ARENA_LOAD_MAX_RETRIES = 1`). The loader has returned to `Idle` after a failure (per Arena edge-case handling), so the re-request is legal.
+2. **Second consecutive failure**: transition to the terminal `ERROR` state.
+3. The consecutive-failure counter resets to 0 on any successful `arena_loaded`.
+
+**`ERROR` state behavior**:
+- **On entry**: emit `fatal_error_occurred(reason: String)` — Pre/Post-Round Screens renders the error screen ("Arena failed to load"). Log the reason.
+- **NO auto-restart** (unlike MATCH_END — there is no display-duration timer and no transition back to MATCH_SETUP).
+- **NO `match_id` increment and NO `SaveLoad.save()` call** — ERROR performs zero persistence. (This kills the old livelock: fail → restart → match_id+1 → save → fail again, forever.)
+- ESC is silently consumed (nothing to pause).
+- **Terminal**: `ERROR` has no outgoing transitions. Recovery is a page reload (Web) / app restart. Rationale: per the Arena GDD, `arena_load_failed` for the MVP's single built-in arena means the build itself is broken — auto-retrying beyond once cannot help.
+
 ### States and Transitions
 
 **State Permission Matrix**
 
-| Action / System | MATCH_SETUP | ROUND_INTRO | FIGHTING | KILL_SHOT | POST_ROUND | MATCH_END |
-|---|---|---|---|---|---|---|
-| Player input → motion | Blocked | Blocked | Active | Blocked | Blocked | Blocked |
-| Bot AI eval | Blocked | Blocked | Active | Blocked | Blocked | Blocked |
-| Physics (RigidBody2D) | Blocked | Frozen | Active | Active (slowed) | Frozen/freed | — |
-| Weapon spawn | — | — | On entry (signal) | — | — | — |
-| Weapon pickup/use | — | — | Active | Blocked | — | — |
-| Damage events | Blocked | Blocked | Active | Ignored | Blocked | Blocked |
-| `died` signal processing | — | — | Active | Ignored (deferred) | — | — |
-| Danger Zone | — | — | Active (per F2 phases) | — | — | — |
-| ESC pause | Active | Active | Active | **BLOCKED** | Active | Active |
-| Browser focus auto-pause | Active | Active | Active | **BLOCKED** | Active | Active |
-| Audio music | Starts | Continues | Continues | Continues (slowed via time_scale) | Continues | Continues |
-| Pre/Post-Round UI | — | Intro circle | — | — | Active | Active |
+| Action / System | MATCH_SETUP | ROUND_INTRO | FIGHTING | KILL_SHOT | POST_ROUND | MATCH_END | ERROR |
+|---|---|---|---|---|---|---|---|
+| Player input → motion | Blocked | Blocked | Active | Blocked | Blocked | Blocked | Blocked |
+| Bot AI eval | Blocked | Blocked | Active | Blocked | Blocked | Blocked | Blocked |
+| Physics (RigidBody2D) | Blocked | Frozen | Active | Active (slowed) | Frozen | — | — |
+| Weapon spawn | — | — | On entry (signal) | — | — | — | — |
+| Weapon pickup/use | — | — | Active | Blocked | — | — | — |
+| Damage events | Blocked | Blocked | Active | Ignored | Blocked | Blocked | Blocked |
+| `died` signal processing | — | — | Active | Ignored (deferred) | — | — | — |
+| Danger Zone | — | — | Active (per F2 phases) | — | — | — | — |
+| ESC pause | Active | Active | Active | **BLOCKED** | Active | Active | **BLOCKED** (consumed) |
+| Browser focus auto-pause | Active | Active | Active | **BLOCKED** | Active | Active | **BLOCKED** |
+| Audio music | Starts | Continues | Continues | Continues (slowed via time_scale) | Continues | Continues | — |
+| Pre/Post-Round UI | — | Intro circle | — | — | Active | Active | Error screen |
 
 **Transition Table**
 
+This table is **exhaustive**: only the transitions listed here are legal (AC-RSM-1.8). The POST_ROUND → ROUND_INTRO row is the canonical arena reload ordering (identical to Rule 6).
+
 | From | To | Trigger | RSM action |
 |---|---|---|---|
-| (entry) | MATCH_SETUP | Match starts (game launch OR from MATCH_END auto-restart) | Reset wins, increment match_id, persist, request_load |
-| MATCH_SETUP | ROUND_INTRO | `arena_loaded` signal | spawn_all stickmen (frozen), start intro circle, play scratch SFX |
-| ROUND_INTRO | FIGHTING | `ROUND_INTRO_DURATION = 2.0s` timer | unfreeze stickmen, reset _round_timer, emit `round_started` |
+| (entry) | MATCH_SETUP | Match starts (game launch OR from MATCH_END auto-restart) | defensive `request_unload()` (no-op if Idle; await `arena_unloaded` if an arena is loaded), reset wins, increment match_id, persist, `request_load` |
+| MATCH_SETUP | (self — load retry) | FIRST consecutive `arena_load_failed` | log warning, re-issue `request_load` exactly once (Rule 13) |
+| MATCH_SETUP | ERROR | SECOND consecutive `arena_load_failed` | emit `fatal_error_occurred(reason)`; no persistence; terminal (Rule 13) |
+| MATCH_SETUP | ROUND_INTRO | `arena_loaded` signal | spawn_all stickmen (frozen, children of arena root), start intro circle, play scratch SFX |
+| ROUND_INTRO | (self — load retry) | FIRST consecutive `arena_load_failed` during arena await | log warning, re-issue `request_load` exactly once (Rule 13) |
+| ROUND_INTRO | ERROR | SECOND consecutive `arena_load_failed` during arena await | emit `fatal_error_occurred(reason)`; no persistence; terminal (Rule 13) |
+| ROUND_INTRO | FIGHTING | `ROUND_INTRO_DURATION = 2.0s` timer (timer starts only after `arena_loaded` + spawn) | unfreeze stickmen, reset _round_timer, emit `round_started` |
 | FIGHTING | KILL_SHOT | `alive_count == 1` (last-man-standing) | call kill_shot_freeze, play victory sting |
 | FIGHTING | KILL_SHOT | `alive_count == 0` (all-die simultaneously) | call kill_shot_freeze, play sting (DRAW visual treatment) |
 | FIGHTING | POST_ROUND (skip KILL_SHOT) | `_round_timer >= 180s` AND `alive_count > 1` | timeout resolution per F5; emit `post_round_started(winner, was_timeout=true)` |
-| KILL_SHOT | POST_ROUND | `freeze_completed` + `KILL_SHOT_DISPLAY_DURATION = 1.6s` | credit `wins_per_stickman[winner] += 1` |
+| KILL_SHOT | POST_ROUND | `freeze_completed` + `KILL_SHOT_DISPLAY_DURATION = 1.6s` | credit `wins_per_stickman[winner] += 1` (if winner != NO_WINNER) |
 | KILL_SHOT | POST_ROUND | Defensive: `KILL_SHOT_FREEZE_SAFETY = 2.0s` real-time elapsed without freeze_completed | log error, force transition |
-| POST_ROUND | ROUND_INTRO | `POST_ROUND_DISPLAY_DURATION = 3.0s` timer AND match NOT over | request_unload (sync), increment round_index, request_load (next round, same arena) |
-| POST_ROUND | MATCH_END | Match-end condition: any stickman has wins >= 2 OR round_index == 2 with no winner | emit `match_ended` with appropriate `player_outcome` |
-| MATCH_END | MATCH_SETUP | `MATCH_END_DISPLAY_DURATION = 4.0s` timer | reset state, begin new match |
+| POST_ROUND | ROUND_INTRO | `POST_ROUND_DISPLAY_DURATION = 3.0s` timer AND match NOT over | **On exit, in order**: `request_unload()` → await `arena_unloaded` → increment `round_index` → `request_load("arena_01")` → enter ROUND_INTRO (which awaits `arena_loaded` before spawning) |
+| POST_ROUND | MATCH_END | Match-end condition (evaluated at POST_ROUND entry, round_index pre-increment): any stickman has wins >= 2 OR round_index == 2 with no winner | emit `match_ended` with appropriate `player_outcome`; **NO unload/reload** — arena stays loaded; next MATCH_SETUP's guard frees it |
+| MATCH_END | MATCH_SETUP | `MATCH_END_DISPLAY_DURATION = 4.0s` timer | reset state, begin new match (MATCH_SETUP entry performs unload-if-loaded) |
+
+`ERROR` is terminal — it has no outgoing transitions (Rule 13).
 
 ### Interactions with Other Systems
 
 | Other System | Direction | Interface | Notes |
 |---|---|---|---|
-| **Arena / Map Loader** | Bidirectional, hard | RSM calls `request_load(arena_id)` (in MATCH_SETUP) and `request_unload()` (in POST_ROUND). Listens for `arena_loaded`, `arena_unloaded`, `arena_load_failed`. Provides `round_index` for Arena F1 spawn rotation + `match_id` for F4 seed. | Same arena loaded all 3 rounds; re-instantiated each round (per Arena Rule 4). |
+| **Arena / Map Loader** | Bidirectional, hard | RSM calls `request_load(arena_id)` (MATCH_SETUP + POST_ROUND exit) and `request_unload()` (POST_ROUND exit + defensively at MATCH_SETUP entry). Listens for `arena_loaded`, `arena_unloaded`, `arena_load_failed` (retry-once-then-ERROR per Rule 13). Provides `round_index` for Arena F1 spawn rotation + `match_id` for F4 seed. | Same arena loaded all 3 rounds; re-instantiated each round (per Arena Rule 4). Canonical per-round ordering in Rule 6. |
 | **Health & Damage** | Pull (signal) | Listens to `H&D.died(victim, killer, was_headshot, killing_blow_damage)` for all 4 stickmen | Only processed in `FIGHTING` state. Deferred check for simultaneous-deaths (Rule 9). |
 | **Camera / View** | Push | Calls `CameraView.kill_shot_freeze(camera)` once at KILL_SHOT entry. Listens for `freeze_completed`. | Camera owns the visual freeze; RSM owns when it happens. |
 | **Audio** | Push | Calls `AudioBus.play_music(track)` at MATCH_SETUP (after arena_loaded). Calls `play_sting("kill_shot_sting")` and `play_sting("defeat_sting")` at KILL_SHOT. Calls `play_sting("round_intro_scratch")` at ROUND_INTRO. Listens for `sting_completed` to chain defeat sting after victory sting if applicable. | Music plays continuously across rounds within a match — does NOT restart per round. |
 | **Weapons** | Push (signal) | Emits `round_started(round_index)` at FIGHTING entry — Weapons spawn 4 weapons via W-F7. Emits `round_ended(round_index)` at KILL_SHOT entry — Weapons cleanup. | Weapons receives round-end before KILL_SHOT freeze, not after. |
-| **Danger Zone** (not yet authored) | Push (signal) | Emits `danger_zone_phase_changed(new_phase)` at each phase transition (F2 boundaries). Phases: SAFE → WARNING (60s) → CLOSING (90s) → LETHAL (120s). Round 3 uses 0.75× factor. | Danger Zone owns its shrink curve, DoT rate, visual; RSM owns the trigger timing. |
+| **Danger Zone** (not yet authored) | Push (signal) | Emits `danger_zone_phase_changed(new_phase)` at each phase transition (F2 boundaries). Phases: SAFE → WARNING (60s) → CLOSING (90s) → LETHAL (120s). Round 3 uses 0.75× factor. DZ also subscribes to `round_started`/`round_ended`: on `round_started` DZ resets ITSELF to SAFE (RSM never emits `phase_changed(SAFE)`); on `round_ended` DZ halts shrink/DoT and clears visuals. | Danger Zone owns its shrink curve, DoT rate, visual, AND its own round-boundary reset; RSM owns the trigger timing. |
 | **Bot AI** (not yet authored) | Push | Calls `Bot_AI.match_started()` at MATCH_SETUP, `Bot_AI.match_ended()` at MATCH_END. Bots receive `round_started`/`round_ended` signals like Weapons. | Bots' decision tree should disable evaluation outside FIGHTING. |
 | **Movement** | None directly | Movement listens to H&D's `died` for state transitions (per Movement Rule 7). Does NOT depend on RSM signals. | RSM and Movement are decoupled via H&D as the intermediary. |
 | **Combat** | None directly | Combat continues to dispatch hits during all of FIGHTING. RSM doesn't gate Combat directly — Combat checks if it can fire reactions via H&D's apply_damage return value. | Combat is unaware of RSM state. |
-| **Stickman Spawning** (not yet authored) | Push | RSM calls `Stickman_Spawner.spawn_all(spawn_points)` at ROUND_INTRO entry. | Stickmen are spawned frozen; RSM unfreezes at FIGHTING entry. |
-| **Save/Load** | Push | RSM persists `match_id` (incremented at MATCH_SETUP) and `total_wins` (incremented at MATCH_END if player WIN). | LocalStorage in Web; both writes go through `SaveLoad.set` + `save`. |
-| **Input** | Pull (via `_input` callback) | RSM handles `pause` action via `_input(event)` callback (active regardless of `get_tree().paused`). | RSM is the pause owner. |
-| **Pre/Post-Round Screens** (not yet authored, system #18) | Push (signal) | Emits `post_round_started(winner, wins_table, was_timeout, round_index)` at POST_ROUND entry. Emits `match_ended(winner, wins_table, player_outcome)` at MATCH_END entry. | RSM does NOT render — Pre/Post-Round Screens does. |
+| **Stickman Spawning** (not yet authored) | Push | RSM calls `Stickman_Spawner.spawn_all(spawn_points)` at ROUND_INTRO entry (after `arena_loaded`). Spawner MUST parent stickmen to the arena scene root (Rule 3 parenting contract). | Stickmen are spawned frozen; RSM unfreezes at FIGHTING entry. Arena unload frees them. |
+| **Save/Load** | Push | RSM persists `match_id` (incremented at MATCH_SETUP) and `total_wins` (incremented at MATCH_END if player match WIN). Listens for `save_completed(success: bool)` / `load_completed(success: bool)`. | IndexedDB-backed `user://` on Web; both writes go through `SaveLoad.set` + `save()` (returns `bool`). |
+| **Input** | Pull (via `_input` callback) | RSM handles `pause` action via `_input(event)` + `event.is_action_pressed(&"pause")` — RSM runs `PROCESS_MODE_ALWAYS`, so `_input` continues to be delivered while `get_tree().paused == true` (Rule 8). | RSM is the pause owner. |
+| **Pre/Post-Round Screens** (not yet authored, system #18) | Push (signal) | Emits `post_round_started(winner, wins_table, was_timeout, round_index)` at POST_ROUND entry. Emits `match_ended(winner, wins_table, player_outcome)` at MATCH_END entry. Emits `fatal_error_occurred(reason)` at ERROR entry (error screen). | RSM does NOT render — Pre/Post-Round Screens does. |
 | **HUD** (not yet authored) | Pull (state read) | HUD reads `round_index`, `_round_timer`, `wins_per_stickman` to render in-match UI (round counter, time left). | HUD is read-only on RSM state. |
 | **Crayon Wobble Shader** | None | RSM doesn't touch shader. | — |
 
@@ -406,8 +451,8 @@ WINS_TO_WIN_MATCH = 2
 | Wins per stickman | `wins_per_stickman` | Dict[stickman_id, int] | 0–2 per entry | Round wins so far |
 | `WINS_TO_WIN_MATCH` | constant | int | 2 (locked, game-concept) | First-to-2 wins ends match |
 | `match_over` | bool | — | true/false | Whether match should transition to MATCH_END |
-| `match_winner` | stickman_id or null | — | — | Winning stickman or null on DRAW |
-| Round index | `round_index` | int | 0–2 | Final round (after increment in POST_ROUND) |
+| `match_winner` | int (stickman index 0–3) or NO_WINNER (-1) | — | — | Winning stickman index or NO_WINNER on DRAW |
+| Round index | `round_index` | int | 0–2 | Round that just ended — F3 is evaluated at POST_ROUND entry, **PRE-increment** (the increment happens at POST_ROUND exit, Rule 6; F3 only works pre-increment) |
 
 **Output Range**: `match_over` is boolean; once true, irreversible. `match_winner` is unique (cannot be 2 stickmen — only one wins each round, so only one counter increments per POST_ROUND evaluation).
 
@@ -438,10 +483,10 @@ call_deferred("_check_win_condition")          # idempotent — batches same-fra
 # On _check_win_condition (deferred — runs after all signals this frame):
 if _state != FIGHTING: return                  # may have already transitioned
 if _alive_count == 1:
-    _round_winner = first true in _alive_flags
+    _round_winner = index of first true in _alive_flags   # int 0-3
     transition to KILL_SHOT
 elif _alive_count == 0:
-    _round_winner = null                       # DRAW
+    _round_winner = NO_WINNER                  # -1 = DRAW
     transition to KILL_SHOT
 ```
 
@@ -452,7 +497,7 @@ elif _alive_count == 0:
 | `_alive_flags` | Dict[id, bool] | per-stickman | true/false | Tracks alive state |
 | `_alive_count` | int | 0–4 | Current alive count |
 | `STICKMAN_COUNT` | constant | int | 4 (locked MVP) | Total per round |
-| `_round_winner` | stickman_id or null | — | — | Set during win check |
+| `_round_winner` | int (stickman index 0–3) or NO_WINNER (-1) | — | — | Set during win check (canonical type per Rule 9) |
 
 **Output Range**: `_alive_count ∈ [0, 4]`, monotonically non-increasing during FIGHTING.
 
@@ -476,9 +521,9 @@ if _round_timer >= ROUND_HARD_TIMEOUT and _alive_count > 1:
     sorted_by_hp = sorted(surviving, key=lambda s: s.current_hp, descending)
     
     if len(sorted_by_hp) >= 2 and sorted_by_hp[0].current_hp == sorted_by_hp[1].current_hp:
-        _round_winner = null                   # tie at highest HP → DRAW
+        _round_winner = NO_WINNER              # tie at highest HP → DRAW (-1)
     else:
-        _round_winner = sorted_by_hp[0]        # highest HP wins
+        _round_winner = sorted_by_hp[0].index  # highest HP wins (int stickman index 0-3)
     
     # SKIP KILL_SHOT — go directly to POST_ROUND with was_timeout=true
     transition to POST_ROUND
@@ -490,9 +535,9 @@ if _round_timer >= ROUND_HARD_TIMEOUT and _alive_count > 1:
 |---|---|---|---|---|
 | `surviving` | array | length 2-4 | — | Alive stickmen at timeout |
 | `sorted_by_hp` | array | sorted desc | — | By current HP |
-| `_round_winner` | stickman_id or null | — | — | Highest-HP survivor or null on tie |
+| `_round_winner` | int (stickman index 0–3) or NO_WINNER (-1) | — | — | Highest-HP survivor's index or NO_WINNER on tie |
 
-**Output Range**: `_round_winner` is one of the surviving stickmen OR null (DRAW). Round outcome is administrative — no kill-shot freeze.
+**Output Range**: `_round_winner` is the index of one of the surviving stickmen OR NO_WINNER (-1, DRAW). Round outcome is administrative — no kill-shot freeze.
 
 **Worked example**:
 - Timeout fires at t=180s. Surviving: {player(HP=45), bot_a(HP=70), bot_b(HP=10)}.
@@ -532,16 +577,19 @@ T_LETHAL_eff(n) = T_LETHAL × ROUND3_TEMPO_FACTOR if n == 2 else T_LETHAL
 
 ### Formula F7 — Pause Time Accounting
 
-RSM uses **scaled time** (`_physics_process(delta)`) for `_round_timer`. During PAUSED state (`_is_paused == true`), `_physics_process` is halted by `get_tree().paused = true`, so `_round_timer` automatically freezes.
+RSM uses **scaled time** for `_round_timer`, accumulated manually in `_physics_process`. **RSM runs `process_mode = PROCESS_MODE_ALWAYS` (Rule 8), so its `_physics_process` keeps running while `get_tree().paused == true`** — RSM's timers do NOT freeze automatically. The `if _is_paused: return` guard below is therefore ESSENTIAL (not defensive dead code): it is the only mechanism that freezes RSM's timers during pause.
 
 ```
-# In FIGHTING:
+# RSM node: process_mode = PROCESS_MODE_ALWAYS — runs even while the tree is paused
 func _physics_process(delta: float) -> void:
-    if _is_paused: return
-    _round_timer += delta            # scaled time — freezes during kill-shot freeze (delta near zero) AND during pause
-    _check_phase_transitions()       # F2
-    if _round_timer >= ROUND_HARD_TIMEOUT and _alive_count > 1:
-        _trigger_timeout_resolution()  # F5
+    if _is_paused: return              # ESSENTIAL — under ALWAYS, this guard IS the timer freeze
+    var dt := time_provider.scaled_delta(delta)   # injectable clock (Shared Resources); default = engine delta
+    if _state == State.FIGHTING:
+        _round_timer += dt             # scaled time — near-zero during kill-shot freeze (time_scale 0.05)
+        _check_phase_transitions()     # F2
+        if _round_timer >= ROUND_HARD_TIMEOUT and _alive_count > 1:
+            _trigger_timeout_resolution()  # F5
+    _tick_state_timers(dt)             # ALL state timers are manual accumulators — no SceneTreeTimers (Rule 8)
 ```
 
 **Variables**:
@@ -549,12 +597,13 @@ func _physics_process(delta: float) -> void:
 | Variable | Symbol | Type | Range | Description |
 |---|---|---|---|---|
 | `delta` | float | scaled time | 0+ | Engine-provided physics delta (scaled by Engine.time_scale) |
+| `time_provider` | injected object | — | — | Time abstraction (Shared Resources): `scaled_delta(delta)` / `real_delta(delta)`; tests inject a fake |
 | `_round_timer` | float | 0–180 | accumulator | Scaled-time round elapsed |
 | `_is_paused` | bool | — | true/false | Pause overlay flag |
 
-**Output**: `_round_timer` advances only during FIGHTING + not paused + Engine.time_scale > 0. During kill-shot freeze (`time_scale = 0.05`), `_round_timer` advances at 5% rate — but this is irrelevant because RSM has already transitioned to KILL_SHOT state when freeze begins, and KILL_SHOT doesn't read `_round_timer`.
+**Output**: `_round_timer` advances only during FIGHTING + not paused + Engine.time_scale > 0. During kill-shot freeze (`time_scale = 0.05`), `_round_timer` would advance at 5% rate — but this is irrelevant because RSM has already transitioned to KILL_SHOT state when freeze begins, and KILL_SHOT doesn't read `_round_timer`. `KILL_SHOT_FREEZE_SAFETY` is a real-time accumulator: it uses `time_provider.real_delta(delta)` (unscaled — divides out `Engine.time_scale`) so the safety window is 2.0 real seconds even during slow-motion.
 
-**Pause + freeze interaction**: pausing during kill-shot freeze is BLOCKED (Rule 8). So no timing weirdness. During FIGHTING pause: `get_tree().paused = true` halts `_physics_process` → `_round_timer` stays. On unpause: resume cleanly.
+**Pause + freeze interaction**: pausing during kill-shot freeze is BLOCKED (Rule 8). So no timing weirdness. During FIGHTING pause: `get_tree().paused = true` halts the game tree (PAUSABLE nodes), while RSM's own `_physics_process` keeps running but returns early on the `_is_paused` guard → `_round_timer` stays. On unpause: resume cleanly.
 
 **Browser focus auto-pause** (resolves Movement OQ-08): same mechanism. Focus loss → `get_tree().paused = true` automatically (RSM connects to `focus_exited`). On focus regained: unpause. No special timing handling needed — Godot's pause tree is the mechanism.
 
@@ -562,7 +611,7 @@ func _physics_process(delta: float) -> void:
 
 ### E1 — All 4 stickmen die same frame (4-way wipe)
 
-Bomb pile-up at arena center catches all 4 stickmen simultaneously. All 4 `died` signals fire same frame. F4's deferred check sees `_alive_count == 0` → DRAW round. `_round_winner = null`. Transition to KILL_SHOT (DRAW path — freeze still plays cinematically per Rule 5; the visual is "everyone dies dramatically together"). POST_ROUND credits no win. round_index advances normally. If round_index was 2 (final round) and current match score was 0-0 or DRAW-DRAW: results in 0-0-0 / DRAW match. `total_wins` NOT incremented. `match_id` IS incremented (a started match is counted).
+Bomb pile-up at arena center catches all 4 stickmen simultaneously. All 4 `died` signals fire same frame. F4's deferred check sees `_alive_count == 0` → DRAW round. `_round_winner = NO_WINNER`. Transition to KILL_SHOT (DRAW path — freeze still plays cinematically per Rule 5; the visual is "everyone dies dramatically together"). POST_ROUND credits no win. round_index advances normally. If round_index was 2 (final round) and current match score was 0-0 or DRAW-DRAW: results in 0-0-0 / DRAW match. `total_wins` NOT incremented. `match_id` IS incremented (a started match is counted).
 
 ### E2 — Two stickmen die same frame, 2 still alive
 
@@ -574,9 +623,9 @@ Bomb pile-up at arena center catches all 4 stickmen simultaneously. All 4 `died`
 
 ### E4 — Player wins round but match was already lost
 
-Impossible by design: F3's `match_over` check fires at every POST_ROUND entry. Once any stickman has 2 wins, RSM transitions to MATCH_END synchronously. No subsequent round can begin. The "win round but lose match" scenario can only happen in 2-1 outcomes, which is correctly handled (the player won round 1, lost rounds 0 and 2, ended up 1-2 — but wait, that requires 3 rounds to play, which only happens if the match doesn't end 2-0).
+Impossible by design: F3's `match_over` check fires at every POST_ROUND entry, and once any stickman reaches 2 wins RSM transitions to MATCH_END synchronously — no subsequent round can begin. A player can therefore win a round in a match they go on to lose (1-2 outcome), but never win a round in a match that is *already* decided.
 
-Actual edge case: in a 1-1 going into round 2 (the deciding round), if both player AND a bot reach 2 wins SIMULTANEOUSLY in round 2 (impossible — only one wins per round), we have a defensive guard: F3's fixed-iteration order picks player first. Logged error. In practice this scenario cannot occur because only one stickman wins each round.
+Defensive guard: if two stickmen somehow reached 2 wins in the same F3 evaluation (cannot occur — exactly one round win is credited per round), F3's fixed iteration order credits the player first and logs an error.
 
 ### E5 — Round timeout (`_round_timer >= 180s` with 2+ alive)
 
@@ -592,9 +641,9 @@ If focus is lost during KILL_SHOT: pause is BLOCKED. Browser may still throttle 
 
 GDScript int is 64-bit signed. Max = 9.2 × 10^18. At 100 matches/day for 1000 years = 36.5M matches. Overflow practically impossible. Defensive: if `match_id == int.MAX`, wrap to 0 with `(match_id + 1) % int.MAX`. Logs error. This produces a non-unique seed but doesn't crash.
 
-### E8 — LocalStorage unavailable / write fails
+### E8 — Browser persistence unavailable / write fails
 
-`SaveLoad.save()` returns error code. RSM logs warning, continues gameplay. In-memory `match_id` and `total_wins` remain correct for the session — they just don't persist. RSM emits `save_failed` signal (HUD/UI may render a warning icon). On next session start, persistence reverts to defaults (match_id=0, total_wins=0). Acceptable degradation.
+`SaveLoad.save()` returns `bool` — `false` on failure — and Save/Load emits `save_completed(false)` (there is NO `save_failed` signal in the Save/Load API). RSM logs a warning and continues gameplay. In-memory `match_id` and `total_wins` remain correct for the session — they just don't persist. Any UI that wants a warning icon (HUD, per OQ-RSM-11) subscribes to `SaveLoad.save_completed` directly — RSM does not re-emit a failure signal of its own. On next session start, persistence reverts to defaults (match_id=0, total_wins=0). Acceptable degradation.
 
 ### E9 — Player presses ESC during KILL_SHOT freeze
 
@@ -642,7 +691,7 @@ H&D bug: `died` fires twice for same stickman in same round. RSM's `_alive_flags
 
 ### E18 — `arena_loaded` signal never fires (load failure)
 
-`arena_load_failed(reason)` fires instead. RSM transitions directly to MATCH_END with a `load_failure=true` flag in `match_ended` payload. Pre/Post-Round Screens renders error state ("Arena failed to load"). Auto-restart after `MATCH_END_DISPLAY_DURATION = 4.0s`.
+`arena_load_failed(reason)` fires instead (in MATCH_SETUP, or during ROUND_INTRO's arena await). Per Rule 13: on the FIRST consecutive failure, RSM logs a warning and immediately re-issues `request_load` exactly once (`ARENA_LOAD_MAX_RETRIES = 1`). On the SECOND consecutive failure, RSM transitions to the terminal `ERROR` state: emits `fatal_error_occurred(reason)`, Pre/Post-Round Screens renders the error screen ("Arena failed to load"), NO auto-restart, NO `match_id` increment, NO `SaveLoad.save()`. Recovery is a page reload. (The old behavior — transition to MATCH_END + auto-restart — created an infinite ~4.5s retry loop that incremented and persisted `match_id` forever; removed.)
 
 ### E19 — `freeze_completed` never fires (Camera bug)
 
@@ -682,7 +731,7 @@ Guard: `if _state != State.FIGHTING: return`. Late `died` signals are silently i
 | **Health & Damage** | Hard | RSM listens to `H&D.died(victim, killer, was_headshot, killing_blow_damage)` for all 4 stickmen. Only processes in FIGHTING state. | Win condition source. |
 | **Camera / View** | Hard | RSM calls `CameraView.kill_shot_freeze(camera)` at KILL_SHOT entry. Listens for `freeze_completed`. | Visual freeze owned by Camera; trigger owned by RSM. |
 | **Audio** | Hard | RSM calls `AudioBus.play_music(track)` at MATCH_SETUP, `play_sting("kill_shot_sting")` and `play_sting("defeat_sting")` at KILL_SHOT, `play_sting("round_intro_scratch")` at ROUND_INTRO. Listens for `sting_completed` to chain stings. | Music plays continuously across rounds within match. |
-| **Save/Load** | Hard | RSM calls `SaveLoad.set("match_id", N); SaveLoad.save()` at MATCH_SETUP. Calls `SaveLoad.set("total_wins", N+1); SaveLoad.save()` at MATCH_END (only if player WIN). Listens for `save_failed`. | LocalStorage in Web. Defensive on failure (E8). |
+| **Save/Load** | Hard | RSM calls `SaveLoad.set("match_id", N); SaveLoad.save()` at MATCH_SETUP. Calls `SaveLoad.set("total_wins", N+1); SaveLoad.save()` at MATCH_END (only if player match WIN). `save()` returns `bool`; failures surface via `save_completed(false)` (no `save_failed` signal exists). | IndexedDB-backed `user://` on Web. Defensive on failure (E8). |
 | **Input** | Hard (via `_input` callback) | RSM handles `Input.is_action_just_pressed(&"pause")` via `_input(event)` (active regardless of `get_tree().paused`). | RSM is the pause owner. |
 | **Stickman Spawning** (not yet authored) | Hard | RSM calls `Stickman_Spawner.spawn_all(spawn_points)` at ROUND_INTRO entry. | Spawner uses Arena's `get_stickman_spawn_points()`. |
 | **Bot AI** (not yet authored) | Hard | RSM calls `Bot_AI.match_started()` at MATCH_SETUP, `Bot_AI.match_ended()` at MATCH_END. Bots receive `round_started`/`round_ended` signals like Weapons. | Bot AI must disable evaluation outside FIGHTING. |
@@ -921,7 +970,7 @@ Test location: `tests/integration/rsm/`
 - **AC-RSM-4.4 — Pause allowed in MATCH_SETUP / ROUND_INTRO / POST_ROUND / MATCH_END**: GIVEN any of these states active, WHEN ESC pressed, THEN pause fires normally.
 - **AC-RSM-4.5 — Browser focus loss → auto-pause**: GIVEN any pause-allowed state, WHEN `get_viewport().focus_exited` fires, THEN `_is_paused = true` and `get_tree().paused = true` (auto-pause).
 - **AC-RSM-4.6 — Browser focus regain → auto-resume**: GIVEN `_is_paused == true` from focus loss, WHEN `focus_entered` fires, THEN auto-resume (`_is_paused = false`, `get_tree().paused = false`).
-- **AC-RSM-4.7 — `_round_timer` halts during pause**: GIVEN FIGHTING active with `_round_timer = 75s`, WHEN player pauses for 30 real seconds, THEN on resume `_round_timer == 75s` (advanced 0). Verified via instrumented timer reads.
+- **AC-RSM-4.7 — `_round_timer` halts during pause** [sim, frame-counted]: GIVEN FIGHTING active with `_round_timer = 75s`, WHEN the game is paused and N physics frames are advanced via `simulate_frames(N)` (e.g., N = 1800), THEN on resume `_round_timer == 75s` exactly (advanced 0 — the `_is_paused` guard blocks accumulation). NO wall-clock wait: frame-counted per testing standards, using the injected `time_provider`.
 
 ### H5 — Cross-System Race Conditions (Integration, BLOCKING)
 
@@ -940,7 +989,7 @@ Test location: `tests/integration/rsm/`
 
 - **AC-RSM-7.1 — `match_id` persists across matches**: GIVEN match N ends, WHEN new MATCH_SETUP, THEN `SaveLoad.get("match_id")` == N + 1 (loaded from previous save).
 - **AC-RSM-7.2 — `total_wins` increments on player WIN only**: GIVEN MATCH_END entry with `player_outcome == WIN`, WHEN _enter completes, THEN `SaveLoad.set("total_wins", prev + 1)` called. For LOSS or DRAW: total_wins unchanged.
-- **AC-RSM-7.3 — LocalStorage failure handled**: GIVEN `SaveLoad.save()` returns error, WHEN RSM persists, THEN warning logged, `save_failed` signal emitted, gameplay continues. In-memory state remains correct for the session.
+- **AC-RSM-7.3 — Save failure handled**: GIVEN `SaveLoad.save()` returns `false` and `save_completed(false)` is emitted, WHEN RSM persists at MATCH_SETUP or MATCH_END, THEN a warning is logged, RSM emits no failure signal of its own, gameplay continues, AND in-memory `match_id`/`total_wins` remain correct for the session (E8).
 
 ### H8 — Visual / Audio Dispatch (Visual, ADVISORY)
 
@@ -985,5 +1034,5 @@ Evidence: `production/qa/evidence/`
 | OQ-RSM-08 | If the simultaneous-deaths DRAW logic (Rule 9) feels unsatisfying in playtest ("we both died but it was actually a tie!"), should we revisit the resolution? | game-designer + playtest | Default DRAW = no win credited. If 3+ players in playtest say "felt unfair," revisit Combat OQ-COM-01 with a different rule (e.g., "last killer credited"). | Sprint 1 Week 4 |
 | OQ-RSM-09 | The `_round_timer` uses scaled time per F7. During kill-shot freeze (`time_scale = 0.05`), the timer slows — but RSM is in KILL_SHOT, not FIGHTING, so the timer doesn't tick. However, if `_round_timer` is read by HUD during KILL_SHOT, the frozen value is shown. Is this correct, or should HUD show "—" during KILL_SHOT? | ux-designer + HUD GDD author | Default: HUD reads frozen value (cleanest implementation). HUD GDD authoring will resolve. | HUD GDD |
 | OQ-RSM-10 | The defeat sting (cartoon "wah-wah") fires after victory sting on player loss. Does the layered audio feel right, or should one fully complete before the other? | sound-designer + audio-director + playtest | Default: sequenced (defeat after `sting_completed` of victory). If layered feels punchier in playtest, revisit Audio GDD. | Sprint 1 Week 4 |
-| OQ-RSM-11 | Save/Load failure (E8): should RSM surface an in-game warning, or stay silent until main menu? | ux-designer + game-designer | Default: silent during gameplay; warn icon on HUD if save_failed signal received. V1 main menu surfaces a "Save data error — your progress may not persist" message. | V1 |
+| OQ-RSM-11 | Save/Load failure (E8): should RSM surface an in-game warning, or stay silent until main menu? | ux-designer + game-designer | Default: silent during gameplay; warn icon on HUD if `save_completed(false)` is received (HUD subscribes to SaveLoad directly, per E8). V1 main menu surfaces a "Save data error — your progress may not persist" message. | V1 |
 | OQ-RSM-12 | When player closes browser mid-match (E14): the abandoned match is lost (`match_id` was incremented at MATCH_SETUP, but no win credited). Should we add a "match-in-progress" save slot for resume capability? | game-designer + ux-designer | Out of MVP scope. V1 may add resume — would require persisting full game state (HP, weapons, positions, scores). Significant complexity. | V1 polish |

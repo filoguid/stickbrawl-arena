@@ -4,6 +4,35 @@ Revision history for `design/gdd/weapons.md`. Newest entry first.
 
 ---
 
+## Revision — 2026-07-05 — All findings resolved (pending re-check)
+
+Resolves the 2026-07-05 review (6 blocking + 10 recommended + nice-to-haves). Applied by a
+revision subagent + central completion (agent interrupted by session limit before reporting).
+
+1. **W-F3 travel table re-derived on measured envelopes** (live ≈ J/20, corpse ≈ 0.87×J/6) with
+   the explicit legibility decision: common weapons' live shoves are below the 60px floor BY
+   DESIGN — drama rides corpse launches (4×), headshots, spin; final judgment at full-round
+   playtest (G7/G8). W-F1 ceiling check updated. Registry notes fixed centrally.
+2. **Mocio spin → `apply_torque_impulse(sign × MOCIO_SPIN_TORQUE)`**, MOCIO_SPIN_TORQUE = 6000
+   (prototype-validated, combat-vertical-slice); linear knockback stays in the H&D channel;
+   Godot-3 arg-order defect gone. Committed aim stated normatively in Rule 4.
+3. **Bomb landing defined**: linear flight at 480 px/s to cursor target clamped to new
+   `bomb_max_throw_distance = 480 px`; arc purely visual (gravity_scale=0); lands at target or
+   wall → fuse starts; max flight 1.0s by construction. W-F5 rewritten.
+4. **Banana peel arming delay** `peel_arm_delay = 0.3s` (new E22: hit-victim-overlaps-fresh-peel);
+   BananaFloor lifecycle canonical (projectile freed, independent BananaFloor spawned).
+5. W-F7 worked example corrected (roll 0.78 → BANANA; [MOCIO, BANANA, SLINGSHOT, BOMB]).
+6. AC-WB-03 → d = 159 px (inside R=160).
+7. Fuse = landing-only everywhere; hot-potato drop = instantaneous landing; AOE dead-only model
+   (AC-WB-07: live thrower via apply_damage only); P(≥1 bomb) ≈ 48%; aim-window figures aligned;
+   Mocio anchor pinned (hand-anchored 90 px ≈ 150 px center-to-center); missing-dep flags added;
+   recommended and nice-to-have items applied.
+
+New registry entries (central): `weapon_bomb_max_throw_distance`, `weapon_banana_peel_arm_delay`,
+`weapon_mocio_spin_torque`; travel notes fixed on mocio/slingshot knockback entries.
+
+---
+
 ## Review — 2026-07-05 — Verdict: NEEDS REVISION
 Scope signal: M
 Depth: Lean (single-session reviewer subagent, no specialist panel)

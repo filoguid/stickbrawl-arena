@@ -2,7 +2,7 @@
 
 > **Status**: In Design
 > **Author**: Francesco Guidieri + game-designer (orchestrator)
-> **Last Updated**: 2026-05-09
+> **Last Updated**: 2026-07-05 (schema: +match_id; total_wins semantics = MATCH wins at MATCH_END — RSM review alignment)
 > **Implements Pillar**: (Indirect) supports Pillar 4 (Vittoria Che Si Sente) via persistent win counter — meta-progression for Achiever Bartle type
 > **System Layer**: Foundation
 > **Priority Tier**: MVP
@@ -54,11 +54,19 @@ If yes — at MVP scope, the win counter is preserved — the system passes. If 
 ```json
 {
   "version": 1,
-  "total_wins": 0
+  "total_wins": 0,
+  "match_id": 0
 }
 ```
 
-That's it. One integer + one version number. ~30 bytes.
+Two integers + one version number. ~45 bytes.
+
+> **Schema change 2026-07-05 (reviewed)**: `match_id` added. RSM persists it at MATCH_SETUP
+> (incremented per match); Weapons reads it for the rarity-seed replay determinism chain
+> (Arena F4 `arena_rng_seed(round_n, match_id)` → Weapons W-F7). Bounded: one int counter,
+> per the bounded-schema rule (E-case "schema retains historical data").
+> **Semantics clarification (same review)**: `total_wins` counts **MATCH wins**, written by RSM
+> at MATCH_END on a player match WIN — NOT per-round wins (RSM Rule 7 owns the increment).
 
 **Rule 3 — V1 Save Schema (forward-looking, not yet active)**
 
@@ -66,6 +74,7 @@ That's it. One integer + one version number. ~30 bytes.
 {
   "version": 2,
   "total_wins": 0,
+  "match_id": 0,
   "total_kos": 0,
   "longest_win_streak": 0,
   "coins": 0,
@@ -86,7 +95,8 @@ The system auto-saves on these events:
 
 | Trigger | Source system | Frequency |
 |---|---|---|
-| Round won | Round State Machine | After each round |
+| Match started (`match_id` bump) | Round State Machine | At MATCH_SETUP, once per match |
+| Match won (`total_wins` bump) | Round State Machine | At MATCH_END, only on player match WIN |
 | Round lost | Round State Machine | After each round |
 | Settings changed (V1) | Settings/Pause Menu | On any slider release |
 | Cosmetic unlocked (V1) | Cosmetic Unlock UI | On unlock event |
@@ -150,7 +160,7 @@ The Save/Load system has 4 internal states:
 
 | Dependent System | Interface | Direction |
 |---|---|---|
-| **Round State Machine** | After round end, calls `SaveLoad.set("total_wins", new_count)` | Push (writes) |
+| **Round State Machine** | At MATCH_SETUP calls `SaveLoad.set("match_id", n)`; at MATCH_END (player match WIN only) calls `SaveLoad.set("total_wins", new_count)` — both followed by `save()` | Push (writes) |
 | **Stat Tracking** | Reads `SaveLoad.get("total_wins", 0)` to display in HUD/menu | Pull (reads) |
 | **Cosmetic Skins (V1)** | `SaveLoad.set("cosmetics_unlocked", array)` and `get(...)` for restore | Push + Pull |
 | **Coin Economy (V1)** | `SaveLoad.set("coins", n)` after each match | Push |
@@ -293,7 +303,7 @@ These are the only "numbers" in the system.
 
 | Dependent | Hard / Soft | Interface | Tier |
 |---|---|---|---|
-| **Round State Machine** | Hard | `set("total_wins", n)` after round end | MVP |
+| **Round State Machine** | Hard | `set("match_id", n)` at MATCH_SETUP; `set("total_wins", n)` at MATCH_END on player match WIN | MVP |
 | **Stat Tracking (minimal)** | Hard | `get("total_wins", 0)` to display | MVP |
 | **Cosmetic Skins** | Hard | `set/get("cosmetics_unlocked", array)` | V1 |
 | **Coin Economy** | Hard | `set/get("coins", n)` | V1 |
@@ -357,7 +367,7 @@ This system has **no MVP UI requirements**.
 ### Functional
 
 - **GIVEN** a fresh install with no `user://save.json` file, **WHEN** the game starts and `SaveLoad.load()` is called, **THEN** `load_completed(true)` is emitted, in-memory state is empty, and `SaveLoad.get("total_wins", 0)` returns `0`.
-- **GIVEN** a fresh install, **WHEN** the player wins their first round and Round State Machine calls `SaveLoad.set("total_wins", 1)`, **THEN** within 0.5s a write to `user://save.json` occurs, and reloading the page produces `SaveLoad.get("total_wins", 0) == 1`.
+- **GIVEN** a fresh install, **WHEN** the player wins their first MATCH and Round State Machine calls `SaveLoad.set("total_wins", 1)` at MATCH_END, **THEN** within 0.5s a write to `user://save.json` occurs, and reloading the page produces `SaveLoad.get("total_wins", 0) == 1`.
 - **GIVEN** an existing save file with `{"version": 1, "total_wins": 5}`, **WHEN** the game loads, **THEN** in-memory state has total_wins=5 and the save file is NOT modified (idempotent load).
 - **GIVEN** an existing save file with `{"version": 1, "total_wins": 5}` and the code has been upgraded to CURRENT_VERSION=2, **WHEN** the game loads, **THEN** the v1→v2 migration runs, in-memory state has all V2 fields with sensible defaults, AND the save file is rewritten with `version: 2` and the original `total_wins: 5` preserved.
 - **GIVEN** the player rapidly calls `SaveLoad.set("k1", 1); SaveLoad.set("k2", 2); SaveLoad.set("k3", 3)` in one frame, **WHEN** 0.5s passes, **THEN** EXACTLY ONE write to `user://save.json` occurs containing all three updated values (debounce coalesced).

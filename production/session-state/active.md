@@ -3,10 +3,26 @@
 *Last updated: 2026-07-05 (post-FIX-NOW session)*
 
 ## Current Task
-**All 5 core GDD reviews DONE (2026-07-05).** Movement = APPROVED. The 4 parallel reviews
-(arena / combat / weapons / RSM) all returned **NEEDS REVISION** — 18 blocking items total,
-full lists in `design/gdd/reviews/[name]-review-log.md`. Worktree merged to main
-(fast-forward); `movement_max_contacts_reported` registry carry-over CLOSED.
+**All 4 GDD revisions APPLIED (2026-07-05, post-review).** The 18 blocking items across
+arena/combat/weapons/RSM are resolved (revision subagents + central completion after a
+session-limit interruption; every blocker verified closed by grep spot-checks). Also edited:
+save-load.md (match_id schema + total_wins=MATCH-wins), audio.md (music AudioStream contract),
+movement.md (dead-only AOE alignment, E12/OQ-7 resolved), entities.yaml (3 new weapon
+constants + envelope notes). NEXT: lean re-checks ×4 (fresh sessions) → flip to Approved →
+`/consistency-check` → `/prototype full-round`.
+
+### Key decisions locked in this revision pass (lead rulings)
+- **AOE impulse = dead-only** (live via apply_damage; corpses via apply_external_impulse;
+  never both) — propagated to combat + weapons + movement.
+- **Weapons legibility**: sub-60px live shoves on common weapons ACCEPTED by design (drama =
+  corpse launches 4× + headshots + spin); final judgment at full-round playtest (G7/G8).
+- **Mocio spin** = apply_torque_impulse, MOCIO_SPIN_TORQUE=6000 (prototype value).
+- **Bomb landing** = linear flight to cursor clamped at bomb_max_throw_distance=480; visual arc.
+- **Banana peel** arming delay 0.3s (peel_arm_delay).
+- **RSM** = PROCESS_MODE_ALWAYS + manual delta timers + injectable time_provider;
+  retry-once-then-ERROR on arena load failure; 67.5s canonical; stickmen parented under arena.
+- **Save/Load**: match_id in schema; save_completed(success) only; total_wins = MATCH wins.
+- **Music track** = @export AudioStream on arena root (matches play_music API; audio.md aligned).
 
 ### Review outcomes (2026-07-05, lean depth, one reviewer subagent per GDD)
 | GDD | Verdict | Blocking | Headline |
@@ -131,5 +147,5 @@ formal min-spec protocol, dedicated perf-runner build-out, "Jolt is 3D-only" sou
 <!-- STATUS -->
 Epic: Pre-production
 Feature: GDD review & revision
-Task: 5/5 core reviews done — 4x NEEDS REVISION (18 blockers). Next: revision sessions
+Task: 4 GDD revisions applied (18/18 blockers). Next: lean re-checks x4
 <!-- /STATUS -->

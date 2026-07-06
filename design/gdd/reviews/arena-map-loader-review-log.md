@@ -4,6 +4,34 @@ Revision history for `design/gdd/arena-map-loader.md`. Newest entry first.
 
 ---
 
+## Revision — 2026-07-05 — All findings resolved (pending re-check)
+
+Resolves the 2026-07-05 review (3 blocking + 9 recommended + nice-to-haves). Applied by a
+revision subagent + central completion (agent interrupted by session limit before reporting).
+
+1. **Full collision/physics spec added (new Rule 10 — Collision Bodies & Layers)**, implementing
+   movement.md Rule 9 (cited as authority): walls = explicit `StaticBody2D` + `RectangleShape2D`
+   segments on WORLD(1) mask 0 (chosen over TileSet physics layers — transparent, hand-placeable,
+   testable); hazards = `Area2D` HAZARD_TRIGGER(3) mask STICKMAN(2); weapon rings = `Area2D`
+   WEAPON_PICKUP(4) mask STICKMAN(2). Arena.tscn spec updated with owner nodes; [sim] ACs added
+   for layer/mask assignments and collide-vs-monitor behavior.
+2. **Weapons backlink + seed API**: Weapons added to downstream dependents;
+   `get_round_seed(round_n) -> int` exposes F4; bidirectional note fixed (Weapons + RSM exist).
+3. **AC repairs**: authoring requirement `ARENA_MIN_VALID_SUBSETS = 8` (of C(6,4)=15) added to
+   Rule 3 + runtime validation → AC-H7.1 can no longer fail a compliant build; AC-H3.14 scoped
+   to the non-fallback path; F2 fallback = enumerate all 15 subsets, max-min-distance,
+   deterministic tie-break, `push_warning` on D_min violation (+ AC for the warning).
+4. Seed wording canonical (F4 everywhere — Rule 4 step 2 + Rule 3 table); OQ-5 resolved as false
+   premise (Jolt is 3D-only; 2D = GodotPhysics2D — completed centrally);
+   `Performance.MEMORY_STATIC_MAX` (completed centrally); chalk rings → `Line2D`; music track =
+   `@export AudioStream` read by RSM → `play_music(AudioStream)` (matches audio.md's API
+   signature; audio.md:113's contradictory "String path" wording aligned centrally); hazard
+   visual tier per Rule 2 table; SafeCorridorHint =
+   normalized inward directions (+ AC); recommended and nice-to-have items applied
+   ([pure logic]/[sim] tagging, AC-H5.1 → advisory windowed smoke, bounds origin pinned).
+
+---
+
 ## Review — 2026-07-05 — Verdict: NEEDS REVISION
 Scope signal: M
 Depth: Lean (single-session reviewer subagent, no specialist panel)

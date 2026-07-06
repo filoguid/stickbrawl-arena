@@ -1,15 +1,15 @@
 # Weapons
 
-> **Status**: In Design
+> **Status**: In Design (revised 2026-07-05 — review blockers resolved, pending re-check)
 > **Author**: Francesco Guidieri + game-designer (orchestrator) + systems-designer + creative-director + art-director + qa-lead
-> **Last Updated**: 2026-05-10
+> **Last Updated**: 2026-07-05
 > **Implements Pillar**: Le Armi Sono il Dramma (Pillar 2) — primary; Caos Leggibile (Pillar 1) — supporting
 > **System Layer**: Feature
 > **Priority Tier**: MVP
 
 ## Overview
 
-The **Weapons** system owns the 4 MVP weapons of Stickbrawl Arena as **mechanical + experiential characters** — the system that delivers Pillar 2 (Le Armi Sono il Dramma). Weapons are the data + behavior layer that Combat consumes: each weapon exposes `base_damage: int`, `base_knockback: float`, `hit_sfx: AudioStream`, `is_aoe: bool`, plus pattern-specific properties (swing geometry, projectile speed, AOE radius and falloff, fuse delay, etc.). The 4 weapons cover four distinct MECHANICAL PATTERNS — melee swing arc (Mocio), single-shot precision projectile (Slingshot), AOE timed-fuse explosive (Bomb), thrown stat-disruptor with floor-trap second-act (Banana) — and four distinct EXPERIENTIAL PERSONALITIES: the everyman (Mocio), the precision artist (Slingshot), the instigator (Bomb), the indignity (Banana). Weapons spawn at chalk-ring locations (per Arena GDD) at round start with rarity-weighted distribution (Common Mocio / Rare Slingshot+Banana / Epic Bomb), are picked up automatically on contact, dropped on owner death (becoming new chalk rings), and consumed on use according to per-weapon rules (Mocio unlimited; Slingshot 3 shots then consumed; Bomb 1 detonation; Banana 1 throw, peel persists 3-4s as single-trigger floor hazard). Combat dispatches reactions; Weapons supply the data and trigger the dispatch.
+The **Weapons** system owns the 4 MVP weapons of Stickbrawl Arena as **mechanical + experiential characters** — the system that delivers Pillar 2 (Le Armi Sono il Dramma). Weapons are the data + behavior layer that Combat consumes: each weapon exposes `base_damage: int`, `base_knockback: float`, `hit_sfx: AudioStream`, `is_aoe: bool`, plus pattern-specific properties (swing geometry, projectile speed, AOE radius and falloff, fuse delay, etc.). The 4 weapons cover four distinct MECHANICAL PATTERNS — melee swing arc (Mocio), single-shot precision projectile (Slingshot), AOE timed-fuse explosive (Bomb), thrown stat-disruptor with floor-trap second-act (Banana) — and four distinct EXPERIENTIAL PERSONALITIES: the everyman (Mocio), the precision artist (Slingshot), the instigator (Bomb), the indignity (Banana). Weapons spawn at chalk-ring locations (per Arena GDD) at round start with rarity-weighted distribution (Common Mocio / Rare Slingshot+Banana / Epic Bomb), are picked up automatically on contact, dropped on owner death (becoming new chalk rings), and consumed on use according to per-weapon rules (Mocio unlimited; Slingshot 3 shots then consumed; Bomb 1 detonation; Banana 1 throw, peel persists 3.5s as single-trigger floor hazard). Combat dispatches reactions; Weapons supply the data and trigger the dispatch.
 
 ## Player Fantasy
 
@@ -67,7 +67,7 @@ V1+ weapon expansion may introduce Legendary tier (currently unreserved). MVP = 
 **Drop on owner death**:
 - When `held_weapon != null` and the owner's `died` signal fires, the weapon is dropped at the death position.
 - The drop position becomes an immediately-active chalk ring (open for re-pickup by any other stickman) for the rest of the round.
-- For the Bomb: hot-potato semantics — if the owner dies holding an UNTHROWN bomb, the bomb's fuse begins immediately (the moment it leaves the holder's hand by any means).
+- For the Bomb: hot-potato semantics — if the owner dies holding an UNTHROWN bomb, the bomb LANDS immediately at the drop position (instantaneous landing — no flight phase) and its fuse begins counting from that moment. The fuse rule is landing-only, everywhere (see Rule 6 + W-F5).
 - For the Banana: hot-potato semantics — if the owner dies holding an UNTHROWN banana, the banana drops as a floor peel (skipping the throw arc).
 
 **Consume rules per weapon**:
@@ -86,8 +86,9 @@ Why composition vs direct parenting: parenting the weapon to the stickman would 
 
 - **Pickup**: standard
 - **Trigger**: `Input.is_action_just_pressed(&"attack")` while `held_weapon is Mocio`. Single press = single swing.
-- **Swing geometry**: Area2D fan-shape, **radius 90 px, arc 80°**, asymmetric (wider on the swing-forward side). Active for **0.28s scaled time** during frames 6-16 of the swing animation (anticipation + active + recovery). Total swing cycle: **0.45s** (no further cooldown beyond cycle completion).
-- **Hit behavior**: standard Combat dispatch. Off-center contact (the swing's tangential geometry) produces a knockback vector that's not purely radial — the target is bowled and spun rather than launched in a straight line. The off-center impulse is achieved via an **offset position parameter** to `apply_central_impulse` (Godot's `apply_impulse(offset, impulse)` form), passing `offset ≈ (±30, 0)` from the target's center. This generates angular velocity automatically via the physics engine — no separate torque math needed.
+- **Swing geometry**: Area2D fan-shape, **radius 90 px, arc 80°**, asymmetric (wider on the swing-forward side). **Fan anchor**: the fan's origin is the holder's capsule edge / hand point (NOT the capsule center) — so the effective center-to-center reach is ≈ **150 px** (90 px reach + 30 px swinger capsule radius + 30 px target capsule radius, as measured in the `combat-vertical-slice` prototype, `MOCIO_REACH_CENTER = 150.0`). Both numbers are normative: 90 px is the fan radius from the hand anchor; 150 px is the capsule-center-to-capsule-center engagement distance tests and Bot AI should use. Active for **0.28s scaled time** during frames 6-16 of the swing animation (anticipation + active + recovery). Total swing cycle: **0.45s** (no further cooldown beyond cycle completion).
+- **Committed aim (normative)**: the swing direction is **locked at trigger** — the fan is oriented toward the cursor at the frame `attack` is pressed and does NOT track the mouse during the 0.28s active window. (A/B-validated; see the validation blockquote below.)
+- **Hit behavior**: standard Combat dispatch — the linear knockback stays **exclusively in the H&D channel** (`apply_damage` → `consume_knockback`, per Movement E12; no direct impulse on a live target). The Mocio's rotational character (the target is bowled and spun, not launched in a straight line) is delivered as a **separate torque impulse** applied by Combat on hit: `target.apply_torque_impulse(sign × MOCIO_SPIN_TORQUE)` (Godot 4.6 API), where `MOCIO_SPIN_TORQUE = 6000` (prototype-validated value — `combat-vertical-slice/main.gd`, capsule 60×90, mass 1, inertia ≈ 975) and `sign` follows the swing's tangential direction (the prototype used a random sign; production derives it from the swing sweep direction). Torque-driven spin is sanctioned by Movement Rule 4 ("off-center impulses or a separate `apply_torque_impulse`"); using the torque form keeps the linear channel clean — no off-center `apply_impulse` is used, so the E12 convention (damaging knockback ALWAYS via `apply_damage`) is never violated.
 - **Counter-play**: 90 px range is short. Sidestep perpendicular during the 0.28s active window. A retreating opponent (sprint at MOVE_SPEED = 400 px/s) clears 112 px in the swing window — almost exactly the swing's reach.
 - **Moment of glory**: blind-swing into a 2-bot cluster catches both at the arc edges. Both spin out in opposite directions — one cartwheels into the pit, the other bounces off a wall. The mop user planned neither outcome; the physics authored the comedy.
 - **Rarity**: Common (Chalk White halo `#E8E3D8`, 35% opacity, 1.5px ring per Art Bible 4.3).
@@ -111,21 +112,21 @@ Why composition vs direct parenting: parenting the weapon to the stickman would 
 - **Reload / refire**: after each shot, **0.8s reload delay** before the next shot can fire. Movement penalty is lifted during reload (the player isn't bracing anymore). DPS is intentionally below Mocio (31.25 vs 44.4 HP/s) — slingshot pays for range with cadence.
 - **Ammo**: `AMMO_MAX = 3`. After the 3rd shot, the weapon is consumed (per Rule 2 consume rules).
 - **Hit behavior**: standard Combat dispatch. The pellet uses HEAD/BODY classification per its overlap with the stickman's hitboxes. **Head + 2.5× damage + 1.5× knockback = 63 HP damage and 1350 px/s knockback** — a clean headshot is dramatic but not one-shot lethal (target left at 37 HP, Wounded).
-- **Counter-play**: the 0.5s aim window with 50% movement penalty is the slingshot user's vulnerability. Mocio users inside 90 px during the aim window will land a swing before the slingshot can fire.
+- **Counter-play**: the aim state (0.0-1.5s hold, recommended quick-release 0.15-0.4s) with its 50% movement penalty is the slingshot user's vulnerability. Mocio users inside 90 px during the aim window will land a swing before the slingshot can fire.
 - **Moment of glory**: the across-the-arena headshot. Player at low HP, last bot moving unpredictably across the page. Brace, the band stretches, fire, the pellet tracks across, finds the head. Pillar 2 in one shot.
 - **Rarity**: Rare (Sky Blue halo `#6BAED6`, 40% opacity, 2px ring).
 
 **Rule 6 — Bomb — AOE Pattern**
 
-- **Pickup**: standard. Once held, the bomb is INERT — the fuse does NOT count down while held. The fuse begins ticking only when the bomb leaves the holder's hand (via throw or hot-potato drop).
-- **Trigger**: single press of `attack` = throw. No hold-to-aim. Throw direction = mouse cursor position. Throw arc: lob trajectory (parabolic under simulated gravity), apex height ≈ half the distance to target. The arc is briefly previewed (1-2 frames of ghost-dot trajectory before throw — minimal aim assist).
-- **Throw mechanics**: bomb projectile is a `RigidBody2D` with `restitution = 0` (no bounce). Initial velocity: `throw_direction × throw_speed` where `throw_speed = 480 px/s`, plus an upward arc component computed for parabolic apex. On wall contact (WORLD layer): velocity halts, bomb settles at contact point, fuse continues. **The bomb does NOT detonate on stickman contact** — only on fuse expiry.
-- **Fuse delay**: `fuse_delay = 1.2 s` scaled time, beginning when the bomb LANDS (not when thrown — the throw is fast enough that the difference is small but locked here for clarity). Fuse uses scaled time, so during kill-shot freeze (`Engine.time_scale = 0.05`) the fuse slows proportionally — acceptable cinematic behavior.
+- **Pickup**: standard. Once held, the bomb is INERT — the fuse does NOT count down while held. The fuse begins ticking only when the bomb **LANDS** (throw → landing per the throw mechanics below; hot-potato drop → instantaneous landing at the drop position, per Rule 2).
+- **Trigger**: single press of `attack` = throw. No hold-to-aim. Throw target = mouse cursor position, **clamped to `bomb_max_throw_distance = 480 px`** from the thrower (a cursor beyond 480 px clamps the target point to 480 px along the same direction). The trajectory is briefly previewed (1-2 frames of ghost-dot before throw — minimal aim assist).
+- **Throw mechanics**: bomb projectile is a `RigidBody2D` with `gravity_scale = 0` and a `PhysicsMaterial` with `bounce = 0` (no bounce). The bomb body flies **LINEARLY** at constant `throw_speed = 480 px/s` toward the clamped target point. The visible **arc is PURELY VISUAL**: a sprite vertical offset + scale fake on the bomb's `Sprite2D` (offset rises and falls over the flight; the physics body itself moves in a straight line — no physics gravity involved). **Landing condition**: the body reaches the target point OR contacts a WORLD-layer wall — whichever first. On landing: velocity is zeroed, the bomb settles at that position, and the fuse starts. **Max flight time = 480 px / 480 px/s = 1.0 s by construction.** **The bomb does NOT detonate on stickman contact** — only on fuse expiry.
+- **Fuse delay**: `fuse_delay = 1.2 s` scaled time, beginning when the bomb LANDS (landing-only rule — never at throw or hand-release). Fuse uses scaled time, so during kill-shot freeze (`Engine.time_scale = 0.05`) the fuse slows proportionally — acceptable cinematic behavior.
 - **Detonation behavior**: synchronous `intersect_shape` query at bomb position with `aoe_radius = 160 px`, mask `STICKMAN (2)` (per Combat Rule 5 + Rule 10). For each enumerated stickman:
   - Compute `aoe_damage` via Combat F2 (linear falloff): `D_max = 100 / D_min = 20`
   - Compute `aoe_knockback_vector` via Combat F3 (linear falloff + radial direction): `K_max = 2400 px/s / K_min = 600 px/s`
-  - If alive: `Combat.dispatch_hit_aoe(self, stickman, damage, knockback)` — fires reaction chain
-  - For all (alive or dead): `stickman.apply_external_impulse(knockback)` — single-argument method on the stickman body (Option C hybrid per Movement Rule 10)
+  - If alive: `Combat.dispatch_hit_aoe(self, stickman, damage, knockback)` ONLY — fires the reaction chain; the knockback rides `apply_damage` → `consume_knockback` (Movement E12 convention: damaging knockback ALWAYS via the H&D channel; NO direct impulse on a live target)
+  - If dead: `stickman.apply_external_impulse(knockback)` ONLY — single-argument method on the stickman body, corpse-only direct-impulse path (Option C hybrid per Movement Rule 10; matches Combat Rule 5's dispatch exactly)
 - **One-shot at center is intentional**: `D_max = 100 == MAX_HP`. A direct-center bomb hit kills a full-HP stickman in one detonation. Counter-balanced by the 1.2s telegraphed fuse: opponents have ~1.2s at MOVE_SPEED = 400 px/s ≈ **440 px of effective clearance** (lerp convergence from rest costs ~0.1s-equivalent — Movement F1) to escape the 160 px radius.
 - **Friend-or-foe**: full friendly fire (per Combat Rule 6). Throwing a bomb at your own feet kills you as readily as it kills bots. This is the "moment of glory" inverted — and the moment-of-shame that makes the bomb dramatic.
 - **Counter-play**: read the throw direction, exit the blast radius before fuse expires. A standing target dies; a moving target rarely does.
@@ -136,9 +137,9 @@ Why composition vs direct parenting: parenting the weapon to the stickman would 
 
 - **Pickup**: standard
 - **Trigger**: single press of `attack` = throw. No hold-to-aim. Throw direction = mouse cursor.
-- **Throw mechanics**: banana projectile is an `Area2D` (no physics body — banana is a gag, not a heavy object). Velocity `throw_direction × throw_speed` where `throw_speed = 400 px/s` (= MOVE_SPEED, slow enough to feel funny). Travels with mild parabolic arc (slighter than bomb). Despawns on first stickman hit OR after `projectile_max_distance = 640 px` (half arena width) OR on WORLD wall contact.
-- **Direct hit (mode 1)**: standard Combat dispatch. Pattern = stat-disruptor (Combat Rule 9). `base_damage = 3 HP` (minimal), `base_knockback = 1600 px/s` (heavy — second-highest in the roster after Bomb K_max). On contact, the banana's Area2D fires `area_entered`, dispatches the hit, then **the banana transitions to floor-peel mode** (does NOT despawn — see mode 2).
-- **Floor peel (mode 2)**: after the throw lands (either via direct hit, missed-throw timeout, or hot-potato drop), the banana becomes a **persistent floor hazard**. Spawns a `BananaFloor` Area2D at the landing position, with `peel_radius = 30 px`, lifetime `peel_lifetime = 3.5 s` scaled time. Any stickman who enters the peel's Area2D triggers the **slip event**:
+- **Throw mechanics**: banana projectile is an `Area2D` (no physics body — banana is a gag, not a heavy object). Velocity `throw_direction × throw_speed` where `throw_speed = 400 px/s` (= MOVE_SPEED, slow enough to feel funny). Travels linearly; a mild arc is faked visually on the sprite (slighter than the bomb's — see Visual/Audio Requirements). Despawns on first stickman hit OR after `projectile_max_distance = 640 px` (half arena width) OR on WORLD wall contact.
+- **Direct hit (mode 1)**: standard Combat dispatch. Pattern = stat-disruptor (Combat Rule 9). `base_damage = 3 HP` (minimal), `base_knockback = 1600 px/s` (heavy — second-highest in the roster after Bomb K_max). On contact, the banana's Area2D fires `area_entered`, dispatches the hit, then **the banana projectile node is freed and an independent `BananaFloor` node is spawned at the contact position** (canonical lifecycle — the projectile does not "transition"; two distinct nodes, see mode 2 + Shared Resources).
+- **Floor peel (mode 2)**: after the throw lands (either via direct hit, missed-throw timeout, or hot-potato drop), an independent **`BananaFloor` Area2D** is spawned at the landing position — a **persistent floor hazard** with `peel_radius = 30 px`, lifetime `peel_lifetime = 3.5 s` scaled time. **Arming delay**: the BananaFloor spawns **DISARMED** and arms after `peel_arm_delay = 0.3 s` (scaled time); overlaps during the disarmed window are ignored. This guarantees the direct-hit victim — shoved ~80 px by the 1600 px/s knockback (live envelope ≈ J/20) against the peel's 30 px radius — is clear of the fresh peel before it can trigger (see E22). Once armed, any stickman who enters the peel's Area2D triggers the **slip event**:
   - Slip damage: `0` HP (slip is not a hit — H&D is not called)
   - Slip knockback: `1200 px/s` magnitude in **random direction** (uniformly random over 360°)
   - Single-trigger: after the first stickman slips, the BananaFloor immediately despawns. One peel = one slip.
@@ -160,7 +161,7 @@ The Arena spawns 4 active chalk rings per round (per Arena GDD Rule 4 — `arena
 | Epic | Bomb | 15% | Deep Purple, 3px |
 | Legendary | (V1+ — unused MVP) | 0% | Burnt Gold, 4px dashed |
 
-**Expected per-round distribution** (4 active rings): ~2 Mocio, 1 Rare (Slingshot or Banana), 1 Bomb (15% × 4 ≈ 60% chance ≥ 1 bomb per round; some rounds have 0 bombs, some have 2). The variance is intentional — "is there a bomb on the page this round?" is itself a Pillar 3 decision moment.
+**Expected per-round distribution** (4 active rings): ~2 Mocio, 1 Rare (Slingshot or Banana), expected bomb count 0.6 (= 0.15 × 4); **P(≥1 bomb per round) = 1 − 0.85⁴ ≈ 48%** — some rounds have 0 bombs, some have 2. The variance is intentional — "is there a bomb on the page this round?" is itself a Pillar 3 decision moment.
 
 Constraint: at least **1 Mocio is guaranteed per round** to ensure the Common-baseline weapon is always available. If the seeded roll yields 0 Mocios across the 4 rings, the lowest-weighted result is replaced with a Mocio (override). This avoids the degenerate "no basic weapon available" round.
 
@@ -171,7 +172,7 @@ When a stickman dies holding a weapon (per Rule 2 drop-on-death), the weapon is 
 - Persist until picked up OR until round ends
 - Are pickupable by any stickman (no faction / killer-restriction logic)
 
-This is a deliberate emergent-loot mechanic: a bot carrying the only Bomb dies on the far side of the arena. The bomb is now on the floor, fuse not yet ticking (it was held when the bot died — wait, **per hot-potato rule 6, the fuse DOES begin on hot-potato drop**). Two stickmen converge on the dropped bomb. One picks it up before fuse expires; the other gets caught in the blast. The scenario is unauthored — emerges from drop-on-death + hot-potato.
+This is a deliberate emergent-loot mechanic — and for the Bomb it compounds with hot-potato semantics (Rule 2 + Rule 6): when the carrier dies, the bomb lands instantly at the death position and **its fuse IS ticking** the moment it hits the floor. Example: a bot carrying the only Bomb dies on the far side of the arena. Two stickmen converge on the now-live dropped bomb. One picks it up before the fuse expires; the other gets caught in the blast. The scenario is unauthored — it emerges from drop-on-death + hot-potato.
 
 ### States and Transitions
 
@@ -187,7 +188,7 @@ Weapon-specific sub-states (transient, not part of the state machine):
 - **Mocio swing**: `IDLE` (Area2D `monitoring=false`) ↔ `ACTIVE_SWING` (Area2D `monitoring=true` for 0.28s) — see Rule 4
 - **Slingshot aim**: `IDLE` ↔ `AIMING` (50% movement penalty active) ↔ `RELOADING` (0.8s post-fire delay) — see Rule 5
 - **Bomb fuse**: `INERT` (held, fuse not counting) ↔ `THROWN` (in flight) ↔ `LANDED` (fuse counting, scaled time) ↔ `DETONATED` (single-frame AOE, then `queue_free`)
-- **Banana phase**: `IDLE` (held) ↔ `THROWN` (in flight, projectile mode) ↔ `FLOOR_PEEL` (on arena floor, Area2D active, 3.5s lifetime) ↔ `TRIGGERED` (single-frame slip then `queue_free`)
+- **Banana phase**: `IDLE` (held) ↔ `THROWN` (in flight, projectile mode; the projectile node is freed at landing and an independent `BananaFloor` node is spawned) ↔ `FLOOR_PEEL` (BananaFloor on arena floor; DISARMED for the first 0.3s, then armed, 3.5s total lifetime) ↔ `TRIGGERED` (single-frame slip then `queue_free`)
 
 Round-end transition: all weapons (HELD or DROPPED, regardless of sub-state) receive a `_on_round_ended()` callback from RSM and `queue_free` immediately. No weapon state persists between rounds.
 
@@ -202,7 +203,7 @@ Round-end transition: all weapons (HELD or DROPPED, regardless of sub-state) rec
 | **Round State Machine** (upstream + downstream, hard) | Both | RSM signals `round_started` (Weapons spawn the 4 weapons via Rule 8) and `round_ended` (all weapons cleanup via `_on_round_ended()`). RSM also reads `match_id` from Save/Load to seed the rarity roll. | Lifecycle owner. |
 | **Input** (upstream, soft via Weapons polling) | Pull | Each held weapon polls `Input.is_action_just_pressed(&"attack")` (player) OR receives a trigger call from Bot AI (bots) | Player and bot use the same code path (per Movement Rule 8 uniformity contract). |
 | **Bot AI** (upstream, soft) | Push | Bot AI calls `weapon.swing_start()` / `weapon.fire()` / `weapon.throw()` based on its decision tree | Same interface as player Input; Bot AI just supplies the trigger. |
-| **Stickman Spawning** (peer, hard composition) | Compose | At round start, stickmen spawn with `held_weapon = null`. Weapons are NOT pre-attached. | Spawning + Weapons cooperate via Arena's chalk rings. |
+| **Stickman Spawning** (peer, hard composition) | Compose | At round start, stickmen spawn with `held_weapon = null`. Weapons are NOT pre-attached. | Spawning + Weapons cooperate via Arena's chalk rings. **Stickman Spawning GDD not yet authored — provisional contract.** |
 | **Crayon Wobble Shader** (downstream, hard) | Compose | Each weapon sprite gets `WobbleSprite.apply_to(node)` per shader GDD on instantiation. The chalk-ring halos (Polygon2D) also use the shader. | Standard wobble integration. Weapons don't manipulate shader uniforms (Combat does on hit). |
 | **Audio** (downstream, hard) | Push | Each weapon's `hit_sfx` is played by Combat via `AudioBus.play_sfx_2d`. Per-weapon: `mop_slap` (Mocio), `slingshot_impact` (Slingshot), `bomb_explode` (Bomb), `weap_banana_hit` (Banana — NEW catalog entry needed). Bombs play `bomb_fuse` (looped, with rising-pitch in final fuse stage per Audio OQ-4 resolution). Slingshots play `slingshot_release` on fire. Mocio plays `weapon_swing_whoosh` on swing-start. | Audio GDD catalog needs `weap_banana_hit` added. |
 | **VFX / Particles** (downstream, hard provisional) | Push | Combat triggers `VFX.spawn_impact_star(position, was_headshot)` per hit. Banana uses a comedic-variant impact (per art-director). Bomb detonation triggers `VFX.spawn_explosion(position, radius)` — ring-of-stars + central flash per Art Bible 2.3. | VFX GDD not yet authored — provisional contract. |
@@ -216,16 +217,16 @@ This is not a derived formula but the **authoritative locked numbers per weapon*
 
 | Weapon | base_damage | base_knockback | Pattern-specific |
 |---|---|---|---|
-| **Mocio** | **20 HP** | **700 px/s** | swing_duration=0.28s, swing_cycle=0.45s, arc=80° fan, reach=90 px, off-center offset ±30 px |
+| **Mocio** | **20 HP** | **700 px/s** | swing_duration=0.28s, swing_cycle=0.45s, arc=80° fan, reach=90 px (hand-anchored; ≈150 px center-to-center), MOCIO_SPIN_TORQUE=6000 (torque impulse on hit) |
 | **Slingshot** | **25 HP** | **900 px/s** | projectile_speed=550 px/s, projectile_max_distance=900 px, AMMO_MAX=3, reload=0.8s, aim_movement_penalty=50% |
-| **Bomb** | (AOE — see Combat F2/F3) | (AOE) | D_max=100, D_min=20, K_max=2400, K_min=600, R=160, fuse_delay=1.2s, throw_speed=480 |
-| **Banana** | **3 HP** (direct) / 0 (slip) | **1600 px/s** (direct) / **1200** (slip random dir) | throw_speed=400, max_distance=640, peel_radius=30, peel_lifetime=3.5s |
+| **Bomb** | (AOE — see Combat F2/F3) | (AOE) | D_max=100, D_min=20, K_max=2400, K_min=600, R=160, fuse_delay=1.2s, throw_speed=480, bomb_max_throw_distance=480 |
+| **Banana** | **3 HP** (direct) / 0 (slip) | **1600 px/s** (direct) / **1200** (slip random dir) | throw_speed=400, max_distance=640, peel_radius=30, peel_lifetime=3.5s, peel_arm_delay=0.3s |
 
 All values are **PROVISIONAL** until Sprint 1 Week 3-4 playtest validation. Defaults are derived to satisfy:
 - 5-body-hits-to-kill target for direct-damage weapons (20 × 5 = 100 = MAX_HP) ✓ Mocio; 25 × 4 = 100 ✓ Slingshot
 - One-shot-at-center for Bomb (D_max = 100 = MAX_HP) ✓
 - Non-lethal-for-≥10-hits for Banana (3 HP × 10 = 30 < 100; even with 2.5× headshot, 8 HP × 12 = 96 < 100, so 13 headshots needed) ✓
-- Knockback ceiling check: at `linear_damp = 6`, travel distance = K/6. Max travel: Bomb K_max = 2400 → 400 px (31% arena width) — never crosses arena. Banana thrown HEAD = 1600 × 1.5 = 2400 → 400 px. All within bounds.
+- Knockback ceiling check (measured envelopes, Movement F3 — valid at current Movement defaults): **live** shove ≈ J/20; **corpse** travel ≈ 0.87 × J/6. Roster maximum J = 2400 (Bomb K_max; also Banana thrown HEAD = 1600 × 1.5): live ≈ 120 px, corpse ≈ 350 px (~27% arena width) — never crosses the 1280 px arena. All within bounds. Floor check: the common weapons' live shoves fall BELOW the 60 px legibility floor — accepted by design; see W-F3.
 
 ### Formula W-F2 — Effective Per-Hit Damage (composes with Combat F4 + H&D F1)
 
@@ -272,18 +273,20 @@ hit_direction = (target.global_position - swinger.global_position).normalized()
 knockback_vector = hit_direction × knockback_magnitude
 ```
 
-**Per-weapon HEAD knockback** (with `HEAD_KNOCKBACK_SCALAR = 1.5` from Combat):
+**Per-weapon HEAD knockback and travel** (with `HEAD_KNOCKBACK_SCALAR = 1.5` from Combat). Travel columns use the **measured envelopes** (Movement F3, `combat-vertical-slice` 2026-07-05, valid at current Movement defaults): **live** shove ≈ J/20; **corpse** ≈ 0.87 × J/6. Format: BODY / HEAD.
 
-| Weapon | BODY knockback (px/s) | HEAD knockback (px/s) | Travel @ damp=6 (px) |
-|---|---|---|---|
-| Mocio | 700 | 1050 | 117 / 175 |
-| Slingshot | 900 | 1350 | 150 / 225 |
-| Bomb K_max | 2400 (no HEAD scalar — always BODY) | — | 400 |
-| Bomb K_min | 600 | — | 100 |
-| Banana direct | 1600 | 2400 | 267 / 400 |
-| Banana slip | 1200 (random direction) | — | 200 |
+| Weapon | BODY knockback (px/s) | HEAD knockback (px/s) | Live shove ≈ J/20 (px) | Corpse ≈ 0.87×J/6 (px) |
+|---|---|---|---|---|
+| Mocio | 700 | 1050 | **~35** / ~53 | ~102 / ~152 |
+| Slingshot | 900 | 1350 | **~45** / ~68 | ~131 / ~196 |
+| Bomb K_max | 2400 (no HEAD scalar — always BODY) | — | 120 | ~350 |
+| Bomb K_min (edge) | 600 | — | **~30** | ~87 |
+| Banana direct | 1600 | 2400 | 80 / 120 | ~232 / ~350 |
+| Banana slip | 1200 (random direction) | — | 60 | ~174 |
 
-All within arena bounds (max travel 400 px on a 1280-px-wide arena).
+All within arena bounds (max travel ~350 px on a 1280-px-wide arena).
+
+**Legibility decision (explicit, per 2026-07-05 review)**: Mocio body (~35 px), Slingshot body (~45 px), and Bomb-edge (~30 px) live shoves sit **below the 60 px one-body-width legibility floor** (Movement AC-M-VQ02/VQ04) — **BY DESIGN, accepted**. Knockback drama in this roster is NOT carried by the live body-shove; it is carried by (a) **corpse launches** at ~4× the live distance (Movement Rule 6 — death reads as spectacle), (b) the **1.5× headshot knockback scalar**, (c) the **angular spin** channel (Mocio torque impulse, Movement Rule 4), and (d) the **wobble spike** visual reaction. The `combat-vertical-slice` prototype playtest (PROCEED, 2026-07-05) validated the feel at exactly these values with no weak-knockback complaint. Final judgment is deferred to the **full-round playtest (Movement GATEs G7/G8)** — if live shoves read weak there, the signal is "raise K values", not "lower the floor" (per AC-M-VQ02). Tuning note: **chasing targets absorb 30-40% of the shove** (measured 21-26 px vs ~35 px at J=700 — Movement E16), so knockback reads strongest against idle/aiming targets; factor this into any K retune.
 
 ### Formula W-F4 — Slingshot Projectile Travel
 
@@ -316,37 +319,43 @@ despawn_wall = projectile.body_entered fired with WORLD layer
 ### Formula W-F5 — Bomb Fuse Timing (composes with Combat AOE pattern)
 
 ```
-fuse_started_at = scaled_time when bomb leaves holder's hand (throw OR hot-potato drop)
-fuse_landed_at = scaled_time when bomb body settles (velocity below threshold OR wall contact)
+fuse_landed_at = scaled_time when the bomb LANDS:
+                 - thrown bomb: reaches the clamped target point (Rule 6 — cursor clamped
+                   to bomb_max_throw_distance = 480 px) OR contacts a WORLD-layer wall,
+                   whichever first (velocity zeroed at that moment)
+                 - hot-potato drop: instantaneously at the drop position (Rule 2)
 fuse_elapsed_since_landing(t) = max(0, t - fuse_landed_at)
 is_detonating(t) = fuse_elapsed_since_landing(t) >= fuse_delay     # 1.2 s scaled
 ```
+
+The fuse rule is **landing-only** — there is no hand-release timestamp (a previously drafted `fuse_started_at` variable was unused and has been removed). Max flight time before landing = 480 px / 480 px/s = **1.0 s by construction**, so the worst-case time from throw to detonation is 1.0 + 1.2 = 2.2 s scaled.
 
 **Variables**:
 
 | Symbol | Type | Range | Description |
 |---|---|---|---|
-| `fuse_started_at` | float | 0+ s | Scaled-time stamp at hand-release |
-| `fuse_landed_at` | float | 0+ s | Scaled-time stamp at landing |
+| `fuse_landed_at` | float | 0+ s | Scaled-time stamp at landing (target point reached OR wall contact OR instant hot-potato drop) |
 | `fuse_elapsed_since_landing` | float | 0+ s | Time since landing |
 | `fuse_delay` | float | 1.2 s (locked) | — |
+| `bomb_max_throw_distance` | float | 480 px (locked) | Cursor-clamp radius; bounds flight time to 1.0 s |
 | `is_detonating` | bool | {false, true} | Triggers AOE one-shot |
 
 **Output**: `is_detonating` transitions false → true exactly once. After detonation, the bomb node `queue_free`s.
 
 **Kill-shot freeze interaction**: `fuse_elapsed_since_landing` uses scaled time. During kill-shot freeze (`Engine.time_scale = 0.05`), fuse slows proportionally. A 1.2s scaled fuse becomes 24s real time during the 0.4s real-time freeze — extreme stretch, but the freeze ends after 0.4s real (~ 0.02s scaled), so the actual fuse-stretch is negligible (1.2s scaled completes 1.18s after freeze ends in real time). Acceptable behavior; documented.
 
-**Boundary**: if the bomb is thrown into a wall and its velocity is zeroed before "landing" registers, `fuse_landed_at` is set on first wall-contact. Edge case: if the bomb is thrown into the ground (or a wall at very oblique angle and bounces without restitution), `fuse_landed_at` is set immediately on the first contact.
+**Boundary**: wall contact ALWAYS registers as landing — `fuse_landed_at` is set on the first WORLD-layer contact, even at a very oblique angle (`PhysicsMaterial.bounce = 0`, so there is no rebound). If the clamped target point lies inside/behind a wall, the wall contact fires first and the bomb lands there.
 
 ### Formula W-F6 — Banana Slip-on-Floor Persistence
 
 ```
-peel_active(t) = (banana_state == FLOOR_PEEL) AND (t < peel_spawned_at + peel_lifetime) AND (NOT peel_triggered)
-slip_knockback_dir = random unit vector seeded by frame_index XOR peel_position.hash()
+peel_armed(t)  = t >= peel_spawned_at + peel_arm_delay                    # 0.3 s scaled — DISARMED before this
+peel_active(t) = (banana_state == FLOOR_PEEL) AND peel_armed(t) AND (t < peel_spawned_at + peel_lifetime) AND (NOT peel_triggered)
+slip_knockback_dir = random unit vector seeded by frame_index XOR hash(peel_position)   # global hash() — Vector2 has no .hash() method
 slip_knockback_vector = slip_knockback_dir × slip_knockback_magnitude     # 1200 px/s
 ```
 
-On `peel_active` AND any stickman's `RigidBody2D` enters the peel's `Area2D`:
+On `peel_active` AND any stickman's `RigidBody2D` enters the peel's `Area2D` (entries during the 0.3s disarmed window are ignored — see E22):
 1. `peel_triggered = true` (prevents double-fire)
 2. Roll `slip_knockback_dir` (deterministic via frame seed for replay-fairness)
 3. Call `stickman.apply_external_impulse(slip_knockback_vector)` — single-argument method on the stickman body; bypasses H&D entirely
@@ -357,8 +366,9 @@ On `peel_active` AND any stickman's `RigidBody2D` enters the peel's `Area2D`:
 
 | Symbol | Type | Range | Description |
 |---|---|---|---|
-| `peel_spawned_at` | float | 0+ s scaled | When the banana transitioned to FLOOR_PEEL |
-| `peel_lifetime` | float | 3.5 s (locked) | Duration before auto-despawn |
+| `peel_spawned_at` | float | 0+ s scaled | When the BananaFloor was spawned |
+| `peel_arm_delay` | float | 0.3 s (scaled) | Disarmed window after spawn — overlaps ignored until armed |
+| `peel_lifetime` | float | 3.5 s (locked) | Duration before auto-despawn (includes the 0.3s disarmed window) |
 | `peel_triggered` | bool | {false, true} | Single-trigger flag |
 | `peel_position` | Vector2 | arena bounds | Banana's resting world position |
 | `slip_knockback_magnitude` | float | 1200 px/s (locked) | Random-direction slip impulse |
@@ -399,9 +409,9 @@ weapon_type =
 **Worked example** (round_n=0, match_id=42):
 - arena_rng_seed = 42×31 + 0 + 12345 = 13647
 - rng.seed=13647 → 4 rolls (illustrative): 0.31, 0.78, 0.55, 0.91
-- Mapped: MOCIO, BOMB, SLINGSHOT, BOMB → 1 Mocio, 1 Slingshot, 2 Bombs
+- Mapped: MOCIO (0.31 < 0.50), BANANA (0.675 ≤ 0.78 < 0.85), SLINGSHOT (0.50 ≤ 0.55 < 0.675), BOMB (0.91 ≥ 0.85) → 1 Mocio, 1 Banana, 1 Slingshot, 1 Bomb
 - Override check: 1 Mocio ≥ 1 → no override needed
-- Final: [MOCIO, BOMB, SLINGSHOT, BOMB] for rings 0-3
+- Final: [MOCIO, BANANA, SLINGSHOT, BOMB] for rings 0-3
 
 ## Edge Cases
 
@@ -417,11 +427,11 @@ Both projectiles' `Area2D` masks include `WORLD (1)` for despawn detection (sepa
 
 ### E3 — Bomb thrown into a wall (no bounce)
 
-Per Rule 6: `restitution = 0`. On wall contact, velocity is zeroed by Godot's collision response. The bomb body settles at the contact point. Fuse begins counting from `fuse_landed_at`. Detonation fires at `fuse_landed_at + 1.2s`. AOE applies normally — stickmen within 160 px of the wall-adjacent explosion are affected. **Corner-bombing is a valid tactic**: throw at the corner near a cluster, the bomb settles, the cluster is in radius. Documented behavior.
+Per Rule 6: the bomb's `PhysicsMaterial.bounce = 0`. On wall contact, velocity is zeroed (wall contact IS a landing condition — Rule 6 / W-F5). The bomb body settles at the contact point. Fuse begins counting from `fuse_landed_at`. Detonation fires at `fuse_landed_at + 1.2s`. AOE applies normally — stickmen within 160 px of the wall-adjacent explosion are affected. **Corner-bombing is a valid tactic**: throw at the corner near a cluster, the bomb settles, the cluster is in radius. Documented behavior.
 
 ### E4 — Bomb thrown at own feet (full friendly fire)
 
-Already covered in Combat E3. Confirmation: Weapons does NOT add team logic. The thrower's stickman is enumerated by `intersect_shape` like any other RigidBody2D in radius. Self-damage and self-impulse apply. At K_max = 2400 px/s, throwing a bomb at your own feet launches you ~400 px in the radial direction — effective "rocket jump" but with significant self-damage (D_max = 100 = one-shot at exact center). Players who self-bomb at high HP survive at low HP and become a moving target in the next moment.
+Already covered in Combat E3. Confirmation: Weapons does NOT add team logic. The thrower's stickman is enumerated by `intersect_shape` like any other RigidBody2D in radius. Self-damage applies via `dispatch_hit_aoe` → `apply_damage` (the knockback rides the H&D channel per Rule 6 / Movement E12 — NO direct impulse on the live thrower). At K_max = 2400 px/s a **surviving** thrower is shoved ≈ **120 px** (live envelope J/20); if the blast kills (D_max = 100 = one-shot at exact center), the corpse is launched ≈ **350 px** (0.87 × J/6) — the death, not the survival, is the spectacle. No meaningful "rocket jump" exists: the live shove is modest by design (W-F3 legibility decision). Players who self-bomb at high HP survive at low HP and become a moving target in the next moment.
 
 ### E5 — Banana lying on floor when bomb explodes nearby
 
@@ -467,7 +477,7 @@ If `ammo_remaining == 0` and the player presses `attack`: per Rule 5 + Rule 2, t
 
 ### E14 — Bomb held when owner is stunned (gone DEAD by prior hit)
 
-Per Rule 2 + Rule 6 hot-potato: if the holder dies, the bomb drops AND the fuse begins. The bomb's INERT-while-held → THROWN/LANDED → fuse-counting transition is triggered by the death event. Documented behavior. Hot-potato is the primary mechanism for "bomb chaos when the holder is killed mid-throw".
+Per Rule 2 + Rule 6 hot-potato: if the holder dies, the bomb LANDS instantaneously at the drop position and the fuse begins counting from that landing (landing-only fuse rule). The bomb's INERT-while-held → LANDED (skipping THROWN) transition is triggered by the death event. Documented behavior. Hot-potato is the primary mechanism for "bomb chaos when the holder is killed mid-throw".
 
 ### E15 — Banana direct hit on a corpse
 
@@ -475,7 +485,7 @@ The banana projectile's `Area2D` overlaps a dead stickman's hitbox. Per Rule 7 m
 
 Resolution: **for direct banana hits on corpses, the impulse IS applied via `corpse.apply_external_impulse(knockback_vector)` (1-arg method on the body) even though damage is no-oped**. The banana is fundamentally a knockback weapon — its identity is the launch, not the damage. Applying the impulse to corpses preserves the comedic "I bonked the corpse and it skidded across the arena" moment. This is a deliberate divergence from the Combat AC-EC-01 corpse-suppression rule, justified by the banana's knockback-first identity. Documented as a banana-specific exception.
 
-After the direct hit (whether on alive or dead target), the banana transitions to FLOOR_PEEL mode at the contact position regardless. The peel persists 3.5s.
+After the direct hit (whether on alive or dead target), the banana projectile node is freed and a BananaFloor is spawned at the contact position regardless (Rule 7 canonical lifecycle). The peel persists 3.5s (disarmed for the first 0.3s per W-F6).
 
 ### E16 — Slingshot pellet hits the corpse / projectile spent on a dead body
 
@@ -503,9 +513,17 @@ The thrower throws the banana, it lands, transitions to FLOOR_PEEL. The thrower 
 
 ### E21 — Stickman currently slipping triggers another slip (rapid banana peels)
 
-A stickman slips on banana A (knockback applied, mid-air), and during their slip trajectory passes through banana B's peel Area2D. Each peel fires `area_entered` once on entry. The second slip fires another `apply_external_impulse`. Knockbacks compound (per Movement Rule 4 — no `apply_external_impulse` accumulation guard). The stickman is launched with the COMBINED impulse magnitude in some compounded direction. Triple-banana pile-ups produce comically extreme launches. Documented as desired emergent behavior.
+A stickman slips on banana A (knockback applied, mid-air), and during their slip trajectory passes through banana B's peel Area2D. Each peel fires `area_entered` once on entry (and only if that peel is already armed, per W-F6). The second slip fires another `apply_external_impulse`. Knockbacks compound (per Movement Rule 4 — no `apply_external_impulse` accumulation guard). The stickman is launched with the COMBINED impulse magnitude in some compounded direction. Triple-banana pile-ups produce comically extreme launches. Documented as desired emergent behavior.
 
-## Dependencies
+### E22 — Direct-hit victim overlaps the freshly spawned peel
+
+A banana direct hit spawns the BananaFloor at the contact position — which is, by definition, where the victim is standing. Without mitigation, Godot would fire the peel's `area_entered` for the victim on the next physics frame and the victim would self-consume the single-trigger peel (nearly every direct hit would waste its own second act).
+
+Resolution: the **`peel_arm_delay = 0.3 s` disarmed window** (Rule 7 / W-F6). The BananaFloor spawns DISARMED; entries and existing overlaps during the window are ignored. The direct-hit victim is shoved by the 1600 px/s knockback — ≈ 80 px live displacement (J/20 envelope), well past the peel's 30 px radius — within the first ~0.15s, so they are clear before arming. Additional guarantees:
+
+- **Overlap-at-arm-time does NOT slip**: the slip requires an `area_entered` event received while armed. A body still overlapping when the peel arms (e.g., a corpse that died on the peel, or a chase-absorbing victim who fought the shove) does not trigger it — they must exit and re-enter. Consistent with the W-F6 expiry boundary (no slip without an entry event).
+- The victim CAN slip on the same peel later by walking back into it after arming — intentional (matches E20 self-slip comedy).
+- Hot-potato peels (Rule 7) also spawn disarmed: the dying holder's corpse at the drop position does not consume the peel.
 
 ### Upstream (this system depends on)
 
@@ -514,7 +532,7 @@ A stickman slips on banana A (knockback applied, mid-air), and during their slip
 | **Arena / Map Loader** | Hard | `get_weapon_spawn_points() -> Array[Marker2D]` for the 4 active rings; `get_arena_bounds()` for projectile despawn at edges | Arena owns spawn locations; Weapons own rarity-weighted assignment per W-F7 (uses `arena_rng_seed` from Arena F4). |
 | **Round State Machine** | Hard | `round_started` signal triggers spawn (Rule 8 distribution roll); `round_ended` signal triggers all-weapons cleanup (`_on_round_ended()`); RSM provides `match_id` for seed | Lifecycle owner. |
 | **Input** | Hard (player) | `Input.is_action_just_pressed(&"attack")` polled by held weapon | Per-weapon polling in `_process` or via signal callback. |
-| **Bot AI** | Hard (bots) | `weapon.swing_start()` / `weapon.fire()` / `weapon.throw()` called by Bot AI's behavior tree | Same code path as player Input; Bot AI just supplies the trigger via direct method call rather than Input action. |
+| **Bot AI** | Hard (bots) | `weapon.swing_start()` / `weapon.fire()` / `weapon.throw()` called by Bot AI's behavior tree | Same code path as player Input; Bot AI just supplies the trigger via direct method call rather than Input action. **Bot AI GDD not yet authored — provisional contract.** |
 | **Crayon Wobble Shader** | Hard (composition) | Each weapon's `Sprite2D` is wired via `WobbleSprite.apply_to(node)` at instantiation. Chalk-ring halos (Polygon2D) also use the shader. | Standard wobble integration. |
 
 ### Downstream (systems that depend on this one)
@@ -527,7 +545,7 @@ A stickman slips on banana A (knockback applied, mid-air), and during their slip
 | **Audio** | Hard | Per-weapon: `mop_slap`, `slingshot_release`, `slingshot_impact`, `bomb_fuse` (looped, rising-pitch in final stage per Audio OQ-4 resolution), `bomb_explode`, `weap_banana_hit` (NEW — catalog addition needed), `weap_banana_slip` (NEW — for the slip event SFX), `weapon_swing_whoosh` (universal, for melee swing-start). Triggered via `AudioBus.play_sfx_2d`. | Two NEW catalog entries needed for banana SFX. |
 | **VFX / Particles** | Hard (provisional) | Combat triggers `VFX.spawn_impact_star(position, was_headshot)` per non-AOE hit. Banana uses comedic-variant impact (per art-director). Bomb detonation triggers `VFX.spawn_explosion(position, radius)` — ring of stars + central flash per Art Bible 2.3. | VFX GDD not yet authored — provisional contract. |
 | **HUD** | Soft | HUD reads `held_weapon` reference + `Slingshot.ammo_remaining` to display the weapon-held icon and ammo count (per Art Bible 3.4 stable-overlay UI). | HUD GDD not yet authored — provisional contract. |
-| **Stickman Spawning** | Composition | Stickmen spawn with `held_weapon = null`; weapons are NOT pre-attached. Stickmen and Weapons cooperate via Arena's chalk rings at round start. | — |
+| **Stickman Spawning** | Composition (hard peer) | Stickmen spawn with `held_weapon = null`; weapons are NOT pre-attached. Stickmen and Weapons cooperate via Arena's chalk rings at round start. | **Stickman Spawning GDD not yet authored — provisional contract.** |
 | **Bot AI** | Bidirectional, soft | Bot AI consumes `held_weapon` to decide attack tactics; calls weapon trigger methods on its decision tree firing. | Bot AI GDD not yet authored — provisional contract. |
 
 ### Shared Resources
@@ -560,6 +578,7 @@ Per-weapon locked numerics (W-F1):
 - `weapon_bomb_k_min` = 600 px/s
 - `weapon_bomb_fuse_delay` = 1.2 s
 - `weapon_bomb_throw_speed` = 480 px/s
+- `weapon_bomb_max_throw_distance` = 480 px (NEW — cursor-clamp radius, bounds flight time to 1.0 s)
 - `weapon_banana_base_damage` = 3 HP
 - `weapon_banana_knockback_thrown` = 1600 px/s
 - `weapon_banana_knockback_slip` = 1200 px/s
@@ -567,6 +586,8 @@ Per-weapon locked numerics (W-F1):
 - `weapon_banana_projectile_max_distance` = 640 px
 - `weapon_banana_peel_radius` = 30 px
 - `weapon_banana_peel_lifetime` = 3.5 s
+- `weapon_banana_peel_arm_delay` = 0.3 s (NEW — disarmed window after peel spawn)
+- `weapon_mocio_spin_torque` = 6000 (NEW — torque impulse per Mocio hit, prototype-validated)
 
 Rarity weights (W-F7):
 
@@ -586,8 +607,17 @@ When the following GDDs are authored, they must mention Weapons in their depende
 - **Audio**: needs to add 2 SFX entries to its catalog: `weap_banana_hit` (cartoon doink) and `weap_banana_slip` (comedic slip). Audio GDD's catalog (Section 7) currently has 15-20 SFX; this is +2 → ~17-22, still within the "minimal MVP audio" budget.
 
 The Combat GDD already lists Weapons as Hard upstream (data contract). ✓
-The Movement GDD already references Combat's `apply_external_impulse` path; Weapons-driven impulses (banana slip, bomb dead-body) go through this same API. ✓
 The Arena GDD already lists Weapons as Hard downstream (chalk-ring weapon spawn). ✓
+
+**Combat GDD updates required** (handled by the concurrent Combat revision — flagged here for traceability):
+
+- **Combat Rule 9, melee row**: "Off-center impulse for spin (Movement angular response)" is stale — the spin mechanism is now a **torque impulse** (`apply_torque_impulse(± MOCIO_SPIN_TORQUE)`, prototype-validated), NOT an off-center linear impulse. The linear knockback stays exclusively in the H&D channel (this GDD, Rule 4).
+- **Combat Rule 9, stat-disruptor row**: "Area2D brief activation (~0.25s)" is stale — the banana is a **thrown projectile** (Area2D in flight, implicit dedup via single-hit) plus an independent **BananaFloor floor-peel** with a 0.3s arming delay (this GDD, Rule 7 / W-F6). No brief-activation melee-style window exists.
+
+**Movement GDD updates required** (handled centrally by the concurrent Movement revision — flagged here for traceability):
+
+- **Movement E12**: currently states `apply_external_impulse` is "used only for dead-body-knockback" in MVP. Weapons adds a second sanctioned MVP caller: the **banana slip** — a live, no-damage impulse (0 damage, pure physics, no Combat reaction chain). E12's convention (damaging knockback ALWAYS via `apply_damage`) is untouched — the slip is non-damaging.
+- **Movement OQ-7**: Weapons resolves it early — the "live no-damage impulse" question is answered in MVP (not deferred to V1) by the banana slip, using `apply_external_impulse` (option A). OQ-7 should be marked resolved with a pointer to this GDD's Rule 7 / W-F6.
 The H&D GDD does NOT mention Weapons directly (Combat is the intermediary). No update needed.
 The Crayon Wobble Shader GDD already lists Weapons as Hard dependent (each weapon scene assigns the duplicated material). ✓
 
@@ -604,6 +634,7 @@ All Weapons numerical values are **PROVISIONAL** until Sprint 1 Week 3-4 playtes
 | **Mocio `base_damage`** | 20 HP | 15-25 | <15: 7+ hits to kill, mop feels weak | >25: 3-4 hits to kill, mop dominates |
 | **Mocio `swing_cycle`** | 0.45 s | 0.30-0.60 | <0.30: spammy, no meaningful spacing | >0.60: each miss is punishing, mop loses "everyman" identity |
 | **Mocio `reach_px`** | 90 | 60-130 | <60: too close, no reach safety | >130: pseudo-ranged, breaks melee identity |
+| **Mocio `MOCIO_SPIN_TORQUE`** | 6000 | 3000-10000 | <3000: spin barely reads, the "bowled and spun" character is lost | >10000: targets pinwheel so hard the hit direction becomes illegible (fights Pillar 1) |
 | **Slingshot `base_damage`** | 25 HP | 20-35 | <20: 5+ shots to kill, ammo runs out before kill | >35: 2-shot kill, slingshot dominates |
 | **Slingshot `projectile_speed`** | 550 px/s | 400-800 | <400: easily dodged, never hits | >800: hitscan-feel, no aim skill | 
 | **Slingshot `AMMO_MAX`** | 3 | 1-5 | 1: punishing, one miss = disarmed | 5+: ammo drama collapses |
@@ -612,10 +643,12 @@ All Weapons numerical values are **PROVISIONAL** until Sprint 1 Week 3-4 playtes
 | **Bomb `aoe_radius`** | 160 px | 100-220 | <100: blast feels tiny, hard to land hits | >220: covers half arena, no escape, breaks counter-play |
 | **Bomb `K_max`** | 2400 px/s | 1500-3000 | <1500: launches are weak, anti-climax | >3000: corpses fly off-screen, breaks legibility |
 | **Bomb `fuse_delay`** | 1.2 s | 0.8-2.0 | <0.8: targets cannot escape, anti-counter-play | >2.0: too slow, players ignore the bomb |
+| **Bomb `bomb_max_throw_distance`** | 480 px | 320-640 | <320: throw range too short, self-blast risk dominates every throw | >640: cross-arena delivery of a one-shot AOE, counter-play window effectively shrinks (longer flight also delays the fuse telegraph) |
 | **Banana `base_damage`** | 3 HP | 1-5 (with constraints) | 1: damage invisible, hits don't register on HP bar | >5: violates "<10 hits to kill" rule via headshots |
 | **Banana `knockback_thrown`** | 1600 px/s | 1200-2000 | <1200: banana feels weak, loses signature | >2000: knockback exceeds arena bounds at HEAD scalar |
 | **Banana `peel_lifetime`** | 3.5 s | 2.0-5.0 | <2.0: peel gone before opponents arrive | >5.0: arena littered with peels |
 | **Banana `peel_radius`** | 30 px | 20-50 | <20: too small, easy to step over | >50: covers whole zones, area-denial too strong |
+| **Banana `peel_arm_delay`** | 0.3 s | 0.15-0.6 | <0.15: the direct-hit victim may still overlap the fresh peel and self-consume it (E22 — especially chasers, who absorb 30-40% of the shove) | >0.6: peel feels inert; targets walk over a fresh peel unpunished |
 
 ### Rarity weights (W-F7)
 
@@ -643,6 +676,7 @@ All Weapons numerical values are **PROVISIONAL** until Sprint 1 Week 3-4 playtes
 - **Damage × HP**: changing `MAX_HP` (currently 100, owned by H&D) shifts the "5-hits-to-kill" target for all damage weapons. If H&D ever changes MAX_HP, all weapon `base_damage` values must rescale proportionally.
 - **`HEAD_KNOCKBACK_SCALAR` × Weapons knockback**: the 1.5× HEAD scalar (Combat F4) compounds with banana's already-high `knockback_thrown` of 1600 → 2400 px/s on HEAD. If Combat raises the scalar, banana HEAD knockback could exceed arena width at higher mass values. Tune together.
 - **Bomb `K_max` × Movement knockback envelope (no hard clamp — ADR-0001)**: there is no speed cap. A live target hit at `K_max = 2400` is shoved ≈ J/20 ≈ **120 px** (measured, Movement F3); a corpse flies ≈ 0.87 × J/6 ≈ **350 px** — the ~4× live/corpse differential is measured and intentional (Movement Rule 6). If Movement's `STEERING_STRENGTH` or `linear_damp` change, both envelopes rescale and every K value in this roster must be re-tuned.
+- **K values × the 60 px legibility floor (accepted trade-off — see W-F3)**: Mocio (~35 px), Slingshot (~45 px), and Bomb-edge (~30 px) live shoves are below the 60 px one-body-width floor **by design** — the drama budget is spent on corpse launches (4×), the 1.5× headshot scalar, the Mocio spin, and the wobble spike. The prototype playtest (PROCEED, 2026-07-05) validated the feel; final judgment at the full-round playtest (Movement GATEs G7/G8). When tuning K, remember **chase-absorption** (Movement E16): chasers absorb 30-40% of any live shove (measured 21-26 px vs ~35 px at J=700), so K values tuned against idle targets will read even weaker in chases — and an "always-advance" dominant strategy is the risk to watch.
 - **Bomb `fuse_delay` × MOVE_SPEED**: at fuse = 1.2s and MOVE_SPEED = 400, escape distance from rest ≈ **440 px effective** (convergence to full speed costs ~0.1s-equivalent under the lerp — Movement F1), comfortably > the 160 px AOE radius from any interior position. If MOVE_SPEED drops, fuse must increase, or AOE must decrease.
 - **Slingshot `AMMO_MAX` × Slingshot `base_damage`**: with 3 shots × 25 = 75 dmg total per pickup. To kill a full-HP target with one slingshot pickup, the 4th hit must come from another weapon (or another pickup). If AMMO is dropped to 1, base_damage must rise (or the slingshot becomes a setup tool, not a kill weapon).
 - **Banana `peel_lifetime` × `peel_radius`**: the area-denial value of a peel is `lifetime × radius²`. Increasing either increases the peel's threat. Tune together.
@@ -686,7 +720,7 @@ The "weapon as character" test (Section B Design Test) is the final acceptance: 
 - **Silhouette**: **PERFECT CIRCLE BODY** (the reserved shape per Art Bible 3.3 — only-perfect-circle-in-the-game) + short fuse extending from top. Fuse curves slightly to one side (hand-drawn character) but the body stays geometrically round. Total fuse length ≈ 30% of body diameter.
 - **Color**: body = Crayon Black `#1A1A2E` SOLID FILL (the only weapon with full black fill — classic cartoon bomb silhouette). Outline 4px Crayon Black is nearly invisible against the black fill — silhouette reads by contrast against arena floor. Fuse cord = warm-orange `#C4562A` (off-palette but non-semantic — distinct from Crayon Red danger and Sunshine Yellow victory). Spark at fuse tip = Sunshine Yellow `#F2C94C` flicker.
 - **Held position**: held BY THE FUSE (stickman's hand grips fuse base, just above bomb body). Body hangs below the grip — perfect circle maximally visible.
-- **Throw**: lob trajectory (parabolic), apex height ≈ half the distance to target. Brief 1-2 frame ghost-dot trajectory preview during aim.
+- **Throw**: reads as a lob — but the arc is **purely visual** (per Rule 6): the physics body flies linearly at 480 px/s toward the clamped target point (`gravity_scale = 0`); the `Sprite2D` gets a vertical offset + slight scale-up that rises and falls over the flight, faking apex height ≈ half the distance to target. Brief 1-2 frame ghost-dot trajectory preview during aim.
 - **Fuse animation**: 2-frame sprite swap at 8 Hz — frame 1 (spark large, Sunshine Yellow), frame 2 (spark small, Notebook White flicker). 4 fuse-length stages: 100% / 66% / 33% / 0%. As fuse counts down, the fuse-length sprite shortens. **In the final stage (0% imminent), the spark flicker rate doubles to 16 Hz** — faster = imminent, motion cue for colorblind safety.
 - **Detonation visual**: NOT a single impact star. **Ring of 6-8 impact stars** expanding outward from bomb center over 12 frames (the ring marks the AOE radius — visual legibility of the damage zone). Stars in this ring are 1.5× larger than standard. Followed by a Sunshine Yellow `#F2C94C` circular flash at 60% opacity fading over 8 frames. Hot-white center flash `#FFFEF5` for 3 frames per Art Bible 2.3.
 - **Fuse SFX**: `bomb_fuse` (Audio catalog) — looped spatially. **Pitch rises +4 semitones in the final fuse stage** (resolves Audio OQ-4: rising-pitch on stage transition, NOT continuous).
@@ -697,7 +731,7 @@ The "weapon as character" test (Section B Design Test) is the final acceptance: 
 - **Silhouette**: curved crescent — banana shape per Art Bible 3.3 stat-disruptor (irregular organic, recognizable household). NOT symmetric: stem end stubbier than tip end. Curvature exaggerated to ~120° arc (two ends nearly face each other). Reads as "crescent / banana" instantly at small sizes.
 - **Color**: fill = **Sunshine Yellow `#F2C94C`** (per Art Bible 4 — distinct from Burnt Gold rarity halo). Outline = Crayon Black `#1A1A2E` 4px. Stem nub = short Worn Navy `#2D3561` stroke (dark tip).
 - **Held position**: held overhand at the stem nub end (banana arcs forward, body visible).
-- **Throw / direct hit visual**: same parabolic arc as bomb (slightly less curved). On contact, transitions to floor-peel sprite.
+- **Throw / direct hit visual**: same visual-fake arc technique as the bomb (sprite offset over a linear flight path), slightly less curved. On contact, the peel sprite appears (BananaFloor spawn).
 - **Floor peel sprite**: same banana sprite but lying flat on the arena (rotated to floor orientation). Optional: faint Chalk Faint `#B8B0A0` shadow ellipse beneath (Tier 4 ground plane). Wobble shader applies — peel breathes on the floor.
 - **Hit SFX (direct)**: `weap_banana_hit` — **NEW catalog entry needed**: cartoon "doink" or "boing", short, rubbery, high-pitched, comedic. Distinct from mop slap, hammer thud, slingshot impact. Sourcing descriptor: "cartoon rubber mallet contact, single hit, no reverb."
 - **Slip SFX**: `weap_banana_slip` — **NEW catalog entry needed**: short comedic "weeeee" or "whoops" slide sound. Distinct from hit SFX (slip is slapstick, not impact).
@@ -779,21 +813,23 @@ Test location: `tests/unit/weapons/lifecycle_test.gd`
 - **AC-WL-06 — Hot-potato banana drop**: GIVEN a stickman holds an unthrown Banana, WHEN the holder dies, THEN the banana drops at death position AS A FLOOR PEEL (BananaFloor state), peel_lifetime = 3.5s begins. Skips the projectile arc.
 - **AC-WL-07 — Mocio NOT consumed on swing**: GIVEN a stickman holds a Mocio and completes 5 consecutive swings, THEN `held_weapon` remains the Mocio across all 5 swings.
 - **AC-WL-08 — Slingshot consumed after 3 shots**: GIVEN a stickman holds a Slingshot with `ammo_remaining = 3`, WHEN the 3rd shot fires, THEN `ammo_remaining == 0` AND `held_weapon == null` AND no chalk ring spawns.
-- **AC-WL-09 — Bomb consumed on detonation**: GIVEN a thrown bomb detonates, WHEN AOE completes, THEN bomb node `queue_free`d AND if a stickman was holding (impossible — bomb fuse-counts only after release), `held_weapon` already null.
+- **AC-WL-09 — Bomb consumed on detonation**: GIVEN a thrown bomb detonates, WHEN AOE completes, THEN the bomb node is `queue_free`d AND no stickman's `held_weapon` references it (the fuse only counts after landing, so the thrower's `held_weapon` was already cleared at throw — assert it is null for the thrower).
 - **AC-WL-10 — Banana consumed after 1 throw**: GIVEN a stickman holds a Banana, WHEN throw fires, THEN `held_weapon == null` AND a Banana projectile or BananaFloor is spawned.
 
 ### W2 — Per-Weapon Data Contract (Logic, BLOCKING)
 
 Test location: `tests/unit/weapons/data_contract_test.gd`
 
-- **AC-WD-01 — Mocio fields**: GIVEN a Mocio scene instantiated, THEN `base_damage == 20`, `base_knockback == 700.0`, `swing_duration == 0.28`, `swing_cycle == 0.45`, `is_aoe == false`, `hit_sfx != null`, Area2D child exists with `monitoring == false` in IDLE state.
+- **AC-WD-01 — Mocio fields**: GIVEN a Mocio scene instantiated, THEN `base_damage == 20`, `base_knockback == 700.0`, `swing_duration == 0.28`, `swing_cycle == 0.45`, `spin_torque == 6000.0`, `is_aoe == false`, `hit_sfx != null`, Area2D child exists with `monitoring == false` in IDLE state.
 - **AC-WD-02 — Slingshot fields**: THEN `base_damage == 25`, `base_knockback == 900.0`, `projectile_speed == 550.0`, `projectile_max_distance == 900.0`, `AMMO_MAX == 3`, `ammo_remaining == 3` at spawn, `reload_duration == 0.8`, `aim_movement_penalty == 0.5`, `is_aoe == false`, `hit_sfx != null`.
-- **AC-WD-03 — Bomb fields**: THEN `D_max == 100`, `D_min == 20` AND `D_min < D_max`, `K_max == 2400.0`, `K_min == 600.0` AND `K_min < K_max`, `aoe_radius == 160.0`, `fuse_delay == 1.2`, `throw_speed == 480.0`, `is_aoe == true`, `hit_sfx != null` (bomb_explode), `fuse_sfx != null` (bomb_fuse).
-- **AC-WD-04 — Banana fields**: THEN `base_damage == 3`, `base_knockback == 1600.0` (thrown), `slip_knockback == 1200.0`, `throw_speed == 400.0`, `projectile_max_distance == 640.0`, `peel_radius == 30.0`, `peel_lifetime == 3.5`, `is_aoe == false`, `hit_sfx != null`, `slip_sfx != null`.
+- **AC-WD-03 — Bomb fields**: THEN `D_max == 100`, `D_min == 20` AND `D_min < D_max`, `K_max == 2400.0`, `K_min == 600.0` AND `K_min < K_max`, `aoe_radius == 160.0`, `fuse_delay == 1.2`, `throw_speed == 480.0`, `max_throw_distance == 480.0`, `is_aoe == true`, `hit_sfx != null` (bomb_explode), `fuse_sfx != null` (bomb_fuse).
+- **AC-WD-04 — Banana fields**: THEN `base_damage == 3`, `base_knockback == 1600.0` (thrown), `slip_knockback == 1200.0`, `throw_speed == 400.0`, `projectile_max_distance == 640.0`, `peel_radius == 30.0`, `peel_lifetime == 3.5`, `peel_arm_delay == 0.3`, `is_aoe == false`, `hit_sfx != null`, `slip_sfx != null`.
 
 ### W3 — Per-Weapon Mechanical Correctness (Logic + Integration, BLOCKING)
 
 Test location: `tests/unit/weapons/[weapon]_mechanics_test.gd`, `tests/integration/weapons/dispatch_args_test.gd`
+
+> **Test guidance — stale-velocity guard** (prototype lesson, `combat-vertical-slice` REPORT 2026-07-05): any assertion that reads a `RigidBody2D`'s `linear_velocity` / displacement after an impulse must wait **≥ 3 physics frames** before asserting — the first frames after an impulse can report stale values. Applies to all knockback/shove/slip assertions in W3.
 
 #### Mocio
 
@@ -801,6 +837,7 @@ Test location: `tests/unit/weapons/[weapon]_mechanics_test.gd`, `tests/integrati
 - **AC-WM-02 — Swing dispatches correct args**: GIVEN swing arc overlaps a stickman BodyHitbox, WHEN `Combat.dispatch_hit` is called (spied), THEN args are `(mocio_instance, target, BODY, knockback)` with `base_damage = 20` accessed via `weapon.base_damage` in Combat F4.
 - **AC-WM-03 — 5-body-hits-to-kill target**: GIVEN MAX_HP=100, body damage 20, WHEN 5 consecutive body hits land on a full-HP stickman, THEN target HP == 0, AND `died` signal fired exactly once (after the 5th hit).
 - **AC-WM-04 — Headshot kills in 2**: GIVEN MAX_HP=100, headshot damage 50 (=20×2.5), WHEN 2 consecutive headshots land, THEN target HP == 0.
+- **AC-WM-05 — Spin is torque-only, linear channel clean (E12 compliance)**: GIVEN a Mocio hit on a live stickman, WHEN the dispatch completes, THEN `apply_torque_impulse` was called on the target with `abs(torque) == MOCIO_SPIN_TORQUE (6000)`, AND `apply_external_impulse` / direct `apply_impulse` / `apply_central_impulse` were NOT called on the live target by Weapons or Combat (spied) — the linear knockback arrives exclusively via `apply_damage` → `consume_knockback`.
 
 #### Slingshot
 
@@ -814,20 +851,20 @@ Test location: `tests/unit/weapons/[weapon]_mechanics_test.gd`, `tests/integrati
 
 #### Bomb
 
-- **AC-WB-01 — Fuse begins on landing**: GIVEN bomb thrown at T_throw, lands at T_land (collision with WORLD or stops by velocity decay), WHEN T_land + 1.2s scaled, THEN `is_detonating == true` AND AOE fires.
+- **AC-WB-01 — Fuse begins on landing**: GIVEN bomb thrown at T_throw, lands at T_land (reaches the clamped target point OR contacts a WORLD-layer wall — W-F5), WHEN T_land + 1.2s scaled, THEN `is_detonating == true` AND AOE fires. T_land − T_throw ≤ 1.0s always (`bomb_max_throw_distance / throw_speed`).
 - **AC-WB-02 — One-shot at center**: GIVEN bomb detonates with stickman at d=0 (exactly at center), WHEN F2 computes damage, THEN `aoe_damage == 100` AND target HP becomes 0 from full HP. The `died` signal fires for that target.
-- **AC-WB-03 — Edge hit non-lethal from full HP**: GIVEN target at d = R-1 (199 px), WHEN F2 computes, THEN damage ≤ 21 (close to D_min=20). Target with full HP survives (HP ≥ 79).
+- **AC-WB-03 — Edge hit non-lethal from full HP**: GIVEN target at d = R−1 = **159 px** (inside R = 160), WHEN F2 computes, THEN damage ≤ 21 (close to D_min=20). Target with full HP survives (HP ≥ 79).
 - **AC-WB-04 — Knockback radial**: GIVEN bomb at C, target at T (d > 1px), WHEN F3 computes, THEN `knockback_vector.normalized()` matches `(T-C).normalized()` within ±0.99 dot product.
 - **AC-WB-05 — Bomb does not bounce**: GIVEN bomb projectile contacts a wall, WHEN collision response runs, THEN bomb velocity is zeroed (not reflected). Position remains at contact point. Fuse counter begins.
 - **AC-WB-06 — INERT while held**: GIVEN bomb held by stickman (HELD state, INERT sub-state), WHEN 5 seconds elapse without throw, THEN `is_detonating == false` (fuse not counting). Bomb does NOT detonate in holder's hand.
-- **AC-WB-07 — Friendly-fire on self**: GIVEN player throws bomb at own feet, detonation overlaps player's RigidBody2D, WHEN AOE enumerates, THEN player is in result set. `apply_damage` AND `apply_external_impulse` fire on player.
+- **AC-WB-07 — Friendly-fire on self**: GIVEN player throws bomb at own feet, detonation overlaps player's RigidBody2D, WHEN AOE enumerates, THEN player is in result set AND (player alive) `apply_damage` fires on the player WITH the knockback argument (the shove rides the H&D channel). `apply_external_impulse` is NOT called on the live player (spied — dead-only path per Rule 6 / Movement E12).
 
 #### Banana
 
 - **AC-WN-01 — Direct hit dispatches with low damage + heavy knockback**: GIVEN banana projectile contacts a live stickman, WHEN `dispatch_hit` is called, THEN args include `base_damage = 3`, `base_knockback = 1600.0`, hit_location per geometric overlap.
-- **AC-WN-02 — Direct hit transitions to FLOOR_PEEL**: GIVEN banana direct hit fires, WHEN the dispatch completes, THEN the banana node does NOT despawn — it transitions to FLOOR_PEEL state at the contact position. BananaFloor object is spawned.
+- **AC-WN-02 — Direct hit spawns BananaFloor, projectile freed**: GIVEN banana direct hit fires, WHEN the dispatch completes, THEN the banana projectile node IS freed (`is_instance_valid == false` next frame) AND an independent BananaFloor node is spawned at the contact position (canonical lifecycle per Rule 7 / Shared Resources — two distinct nodes).
 - **AC-WN-03 — Floor peel persists for `peel_lifetime`**: GIVEN BananaFloor at position P, WHEN `peel_lifetime = 3.5s` scaled time elapses without trigger, THEN the BananaFloor `queue_free`s automatically.
-- **AC-WN-04 — Slip on contact**: GIVEN BananaFloor active, WHEN any stickman's RigidBody2D enters its Area2D, THEN `stickman.apply_external_impulse(slip_knockback_vector)` is called with magnitude 1200 px/s in a random direction. NO `H&D.apply_damage` call. NO Combat reaction chain (no wobble spike, no camera shake).
+- **AC-WN-04 — Slip on contact**: GIVEN BananaFloor active AND armed (≥ 0.3s after spawn), WHEN any stickman's RigidBody2D enters its Area2D, THEN `stickman.apply_external_impulse(slip_knockback_vector)` is called with magnitude 1200 px/s in the deterministic seeded random direction per W-F6 (`frame_index XOR hash(peel_position)` — the test asserts the direction reproduces from the seed). NO `H&D.apply_damage` call. NO Combat reaction chain (no wobble spike, no camera shake).
 - **AC-WN-05 — Single-trigger peel**: GIVEN BananaFloor triggered by stickman A, WHEN stickman B enters the same peel's Area2D in a subsequent frame, THEN no second slip event fires (the BananaFloor has already `queue_free`d).
 - **AC-WN-06 — Self-slip allowed**: GIVEN player throws banana, peel lands, player walks back over it within 3.5s, WHEN player enters peel's Area2D, THEN slip event fires (player slips on own peel).
 - **AC-WN-07 — Banana does NOT kill in <10 hits**: GIVEN MAX_HP=100, banana base_damage=3, WHEN 9 consecutive headshots (max possible per-hit damage = round(3 × 2.5) = 8) land on a full-HP stickman, THEN target HP > 0 (8 × 9 = 72 < 100). Confirms non-lethal identity.

@@ -787,8 +787,9 @@ constants:
     referenced_by: [design/gdd/weapons.md]
     value: 700
     unit: pixels_per_second
-    notes: "Mocio body-hit knockback. HEAD = 700 × 1.5 = 1050. Travel @ damp=6 = 117 px (175 head)."
+    notes: "Mocio body-hit knockback. HEAD = 700 x 1.5 = 1050. Live shove ≈ J/20 (measured): 35 px body / 52 px head — below the 60px legibility floor BY DESIGN (weapons.md W-F3 decision: drama rides corpse launches 0.87xJ/6, headshots, spin). Corpse: ~102/152 px."
     added: 2026-05-10
+    revised: 2026-07-05
 
   - name: weapon_mocio_swing_duration
     status: active
@@ -841,8 +842,9 @@ constants:
     referenced_by: [design/gdd/weapons.md]
     value: 900
     unit: pixels_per_second
-    notes: "Slingshot body knockback. HEAD = 1350. Single directed impulse — punches harder than Mocio's tangential arc."
+    notes: "Slingshot body knockback. HEAD = 1350. Single directed impulse — punches harder than Mocio's tangential arc. Live shove ≈ J/20 (measured): 45 px body / 67 px head; corpse ≈ 0.87xJ/6: ~130/196 px (weapons.md W-F3)."
     added: 2026-05-10
+    revised: 2026-07-05
 
   - name: weapon_slingshot_projectile_speed
     status: active
@@ -987,6 +989,36 @@ constants:
     unit: pixels_per_second
     notes: "Banana throw velocity = MOVE_SPEED. Slow enough to feel funny, fast enough to connect."
     added: 2026-05-10
+
+  - name: weapon_banana_peel_arm_delay
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 0.3
+    unit: seconds_scaled_time
+    notes: "BananaFloor spawns DISARMED and arms after this delay (weapons.md Rule 7 / E22, added review 2026-07-05). Prevents the direct-hit victim (shoved ~80 px by the 1600 px/s knockback vs the 30 px peel radius) from self-triggering the fresh peel. Overlaps during the disarmed window are ignored."
+    added: 2026-07-05
+    revised: ""
+
+  - name: weapon_bomb_max_throw_distance
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 480
+    unit: pixels
+    notes: "Bomb throw target = cursor position CLAMPED to this distance from the thrower (weapons.md Rule 6, added review 2026-07-05). With linear flight at throw_speed=480 px/s, max flight time = 1.0s by construction — defines the open-floor landing (fuse start) that was previously unspecified. Arc is purely visual (no physics gravity; gravity_scale=0 on the bomb body)."
+    added: 2026-07-05
+    revised: ""
+
+  - name: weapon_mocio_spin_torque
+    status: active
+    source: design/gdd/weapons.md
+    referenced_by: [design/gdd/weapons.md]
+    value: 6000
+    unit: godot_torque_impulse_units
+    notes: "MOCIO_SPIN_TORQUE — separate apply_torque_impulse(sign x 6000) applied by Combat on Mocio hit (weapons.md Rule 4, review 2026-07-05). Prototype-validated (combat-vertical-slice/main.gd; capsule 60x90, mass 1, inertia ≈ 975). Sign follows the swing's tangential direction. Keeps the LINEAR knockback exclusively in the H&D channel (Movement E12); replaces the rejected off-center apply_impulse (Godot-3 arg order + pipeline bypass)."
+    added: 2026-07-05
+    revised: ""
 
   - name: weapon_banana_projectile_max_distance
     status: active

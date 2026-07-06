@@ -1,15 +1,15 @@
 # Combat / Hit Detection
 
-> **Status**: In Design
+> **Status**: In Design (revised 2026-07-05 — review blockers resolved, pending re-check)
 > **Author**: Francesco Guidieri + game-designer (orchestrator) + systems-designer + gameplay-programmer + creative-director + qa-lead
-> **Last Updated**: 2026-05-10
+> **Last Updated**: 2026-07-05
 > **Implements Pillar**: Le Armi Sono il Dramma (Pillar 2) — primary; Caos Leggibile (Pillar 1) — supporting; Vittoria Che Si Sente (Pillar 4) — supporting
 > **System Layer**: Core Gameplay
 > **Priority Tier**: MVP
 
 ## Overview
 
-The **Combat / Hit Detection** system is the dispatcher hub of Stickbrawl Arena: it detects when a weapon's collider overlaps a stickman's hitbox, classifies the hit as HEAD or BODY, and fires the full reaction chain that turns one input into arena-wide spectacle. Per hit, Combat triggers exactly five things: (1) `H&D.apply_damage(target, base_damage, hit_location, knockback)`, (2) the Crayon Wobble Shader intensity spike (1.0→2.7 normal / →3.0 headshot, then return to 1.0 over 0.3s) on the struck stickman, (3) `CameraShake.shake(camera, 3.0, 0.15)`, (4) the weapon-specific hit SFX (plus a headshot accent SFX on HEAD), and (5) the impact-star VFX (per Art Bible 2.3). Combat does NOT own weapons — Weapons GDD owns each weapon's `base_damage`, `base_knockback`, hitbox geometry, and swing animation. Combat owns the *dispatch logic per pattern*: the four MVP patterns are melee swing arc (Area2D activated for ~0.3s), projectile (Area2D on a moving body), AOE explosion (synchronous `intersect_shape` query at detonate), and stat-disruptor (knockback-only Area2D). Combat is also responsible for the dead-body knockback path (Movement Rule 10 / Option C hybrid): live stickmen receive damage via H&D *and* impulse via the H&D pending_knockback chain; dead stickmen receive only the impulse, applied directly via `Movement.apply_external_impulse()`. Combat is stateless as a system — all transient state lives on individual active weapon nodes (the per-swing `already_hit` Dictionary).
+The **Combat / Hit Detection** system is the dispatcher hub of Stickbrawl Arena: it detects when a weapon's collider overlaps a stickman's hitbox, classifies the hit as HEAD or BODY, and fires the full reaction chain that turns one input into arena-wide spectacle. Per live target hit, Combat triggers exactly five reactions: (1) `H&D.apply_damage(target, base_damage, hit_location, knockback)`, (2) the Crayon Wobble Shader intensity spike (1.0→2.7 normal / →3.0 headshot, then return to 1.0 over 0.3s) on the struck stickman, (3) `CameraShake.shake(camera, 3.0, 0.15)`, (4) the weapon-specific hit SFX (plus a headshot accent SFX on HEAD) — with one exception: for AOE hits the per-target SFX is suppressed and replaced by a single `bomb_explode` at the detonation center (Rule 7), and (5) the impact-star VFX (per Art Bible 2.3). AOE detonations additionally fire one per-detonation `VFX.spawn_explosion` call — a detonation-level event, not a sixth per-target reaction (see V/A). Combat does NOT own weapons — Weapons GDD owns each weapon's `base_damage`, `base_knockback`, hitbox geometry, and swing animation. Combat owns the *dispatch logic per pattern*: the four MVP patterns are melee swing arc (Area2D activated for ~0.3s), projectile (Area2D on a moving body), AOE explosion (synchronous `intersect_shape` query at detonate), and stat-disruptor (knockback-only Area2D). Combat is also responsible for the dead-body knockback path (Movement Rule 10 / Option C hybrid): live stickmen receive damage via H&D *and* impulse via the H&D pending_knockback chain; dead stickmen receive only the impulse, applied directly via `stickman.apply_external_impulse()` (1-arg method on the body). Combat is stateless as a system — all transient state lives on individual active weapon nodes (the per-swing `already_hit` Dictionary).
 
 ## Player Fantasy
 
@@ -94,7 +94,7 @@ func _resolve_buffer() -> void:
         var loc = buffer[stickman]
         if not already_hit_this_swing.has(stickman):
             already_hit_this_swing[stickman] = loc
-            Combat.dispatch_hit(self, stickman, loc)
+            Combat.dispatch_hit(self, stickman, loc, _compute_knockback(self, stickman, loc))  # 4-arg — knockback per F4
     buffer.clear()
 ```
 
@@ -107,20 +107,27 @@ A melee or stat-disruptor weapon's Area2D is active for ~0.3s. During that windo
 Mechanism (hybrid):
 1. **Engine-driven dedup** (free): Godot's `area_entered` fires once per unique entry. With `monitoring` toggled false→true at swing-start, the engine's overlap state resets — the first overlap with each target triggers `area_entered` exactly once.
 2. **Explicit `already_hit_this_swing: Dictionary`** safety net (per Rule 3 pattern): caught by the buffer-resolution check `if not already_hit_this_swing.has(stickman)`. Defends against re-entry edge cases (target enters → exits → re-enters within the 0.3s window).
-3. **"Already inside on enable"** edge case: when `monitoring` is set true, if a stickman is already overlapping, `area_entered` does NOT fire. To catch this, immediately after enabling monitoring, the weapon calls `get_overlapping_areas()` once and seeds the buffer with whatever is currently inside.
+3. **"Already inside on enable"** edge case: when `monitoring` is set true while a stickman is already overlapping, `area_entered` may not fire for that pre-existing overlap. A synchronous `get_overlapping_areas()` call immediately after enabling is a **no-op** — overlap lists update only during the physics step. Mitigation: **deferred one-physics-frame poll** — enable monitoring, await one physics frame, then poll `get_overlapping_areas()` and seed the buffer with whatever is inside. The `already_hit_this_swing` set dedups against targets whose `area_entered` also fired normally in the meantime.
 
 ```gdscript
 func swing_start() -> void:
     already_hit_this_swing.clear()
     hitbox.monitoring = true
-    # Catch "already inside on enable"
+    _poll_pre_existing_overlaps()  # deferred — see note below
+
+func _poll_pre_existing_overlaps() -> void:
+    await get_tree().physics_frame  # overlap lists update during the physics step
+    if not hitbox.monitoring:
+        return  # swing already ended — 0.3s window; one frame is safely inside it
     for area in hitbox.get_overlapping_areas():
-        _on_area_entered(area)
+        _on_area_entered(area)  # safe: already_hit / buffer dedup absorbs duplicates
 
 func swing_end() -> void:
     hitbox.monitoring = false
     already_hit_this_swing.clear()
 ```
+
+> **Implementation-verify note (Godot 4.6)**: the engine may re-emit `area_entered` for pre-existing overlaps on the next physics update after `monitoring = true`, which would make the poll redundant. Verify against the pinned 4.6 docs (`docs/engine-reference/godot/`) during implementation and keep whichever mechanism works; either way the `already_hit_this_swing` set dedups, so the poll is safe to keep alongside engine re-emission.
 
 **Rule 5 — AOE / Bomb Detection (Synchronous Shape Query)**
 
@@ -135,7 +142,7 @@ func detonate(C: Vector2, R: float, D_max: int, D_min: int, K_max: float, K_min:
     query.shape = shape
     query.transform = Transform2D(0.0, C)
     query.collision_mask = COLLISION_LAYER_STICKMAN  # bit 2 — NOT layer HITBOX (5)
-    var hits = space.intersect_shape(query, max_results=8)
+    var hits = space.intersect_shape(query, 8)  # second arg = max results (positional — GDScript has no keyword args)
     for hit in hits:
         var stickman = hit.collider
         var d = stickman.global_position.distance_to(C)
@@ -150,52 +157,68 @@ func detonate(C: Vector2, R: float, D_max: int, D_min: int, K_max: float, K_min:
 Notes:
 - The query masks `STICKMAN (2)`, NOT `WEAPON_HITBOX (5)`. Bombs don't care about head/body distinction — they hit the RigidBody2D directly.
 - `intersect_shape` is synchronous (no frame delay vs the brief-Area2D pattern, per gameplay-programmer Risk 4).
-- `max_results=8` is a soft safety cap — only 4 stickmen exist in MVP, but cap prevents pathological queries.
+- The max-results argument (`8`) is a soft safety cap — only 4 stickmen exist in MVP, but the cap prevents pathological queries.
 - For dead stickmen, Combat bypasses H&D entirely and calls `apply_external_impulse` directly (Option C hybrid).
-- **No line-of-sight check** in MVP: bombs damage stickmen through walls (chaos pillar). Documented in E2.
+- **No line-of-sight check** in MVP: bombs damage stickmen through walls (Pillar 2 — weapons create drama; consistent attribution with the Locked table and AC-EC-02). Documented in E2.
 
 **Rule 6 — Friend-or-Foe: Yes, Full Friendly Fire**
 
 Player can damage themselves with their own bomb. Bots' bombs damage other bots. No team check, no source-identity filter. Aligns with Stick Fight, Pillar 1 (chaos legibility — every hit visible regardless of source), and Pillar 2 (weapons create drama including self-inflicted drama).
 
-**Rule 7 — Reaction Dispatch (5 reactions, every live hit, no exceptions)**
+**Rule 7 — Reaction Dispatch (5 reactions, every live hit; AOE suppresses per-target SFX)**
 
-When `Combat.dispatch_hit(weapon, target, hit_location)` runs:
+**Combat never computes damage.** `weapon.base_damage` (or the F2 falloff value for AOE) passes through to H&D **untouched** — H&D applies the 2.5× headshot multiplier internally (health-damage.md Formula 1). A Combat-side multiplier would double it (2.5 × 2.5 = 6.25× headshots). F4 defines *knockback*, not damage — the knockback vector is computed by the caller (F3/F4) and arrives as the 4th argument.
+
+When a hit is dispatched:
 
 ```gdscript
 func dispatch_hit(weapon: Weapon, target: Stickman, hit_location: HitLocation, knockback: Vector2) -> void:
-    var damage = _compute_damage(weapon, hit_location)        # F4
+    # Non-AOE entry point: base_damage passes through UNTOUCHED (H&D owns the 2.5× headshot multiplier)
+    _dispatch(weapon, target, weapon.base_damage, hit_location, knockback)
+
+func dispatch_hit_aoe(weapon: Weapon, target: Stickman, damage: int, knockback: Vector2) -> void:
+    # AOE entry point: damage precomputed via F2 falloff; always BODY (H&D Rule 6)
+    _dispatch(weapon, target, damage, BODY, knockback)
+
+func _dispatch(weapon: Weapon, target: Stickman, damage: int, hit_location: HitLocation, knockback: Vector2) -> void:
     var result: DamageResult = HealthDamage.apply_damage(target, damage, hit_location, knockback)
     if result.final_damage <= 0:
         return  # corpse hit / overkill on dead — suppress all reactions (Pillar 1, no phantom hits)
     # Five reactions, in order:
     _trigger_wobble_spike(target, hit_location == HEAD)         # 1: shader uniform Tween
     CameraShake.shake(camera, 3.0, 0.15)                        # 2: registry combat_hit_shake_*
-    AudioBus.play_sfx_2d(weapon.hit_sfx, target.global_position)  # 3: weapon-specific
-    if result.was_headshot:
-        AudioBus.play_sfx_2d(headshot_accent_sfx, target.global_position)  # 3b: HEAD only
+    if not weapon.is_aoe:                                       # 3: per-target SFX — SUPPRESSED for AOE hits
+        AudioBus.play_sfx_2d(weapon.hit_sfx, target.global_position)  # weapon-specific
+        if result.was_headshot:
+            AudioBus.play_sfx_2d(headshot_accent_sfx, target.global_position)  # 3b: HEAD only
+    # AOE audio: `bomb_explode` (the bomb's hit_sfx) plays exactly ONCE per detonation, at the
+    # detonation center, fired by detonate() — NOT here, NOT per target. AOE hits are always
+    # BODY (H&D Rule 6), so a headshot accent can never occur on an AOE hit. See V/A Audio table.
     VFX.spawn_impact_star(target.global_position, result.was_headshot)     # 4: Art Bible 2.3
     # 5: knockback already applied via apply_damage → consume_knockback chain (no Combat call needed)
 ```
 
 The `if result.final_damage <= 0` early-return is the **corpse-hit suppression rule**: if H&D returned a no-op (target was already dead or already at 0 HP), Combat does not fire wobble/shake/audio/VFX. This enforces Pillar 1 — no phantom hits on corpses.
 
+The `if not weapon.is_aoe` branch is the **AOE audio exception**: per-target hit SFX are suppressed for AOE hits to avoid N-fold explosion-SFX overlap on a multi-target bomb; the audio reaction for an AOE hit is delivered once per detonation (`bomb_explode` at the detonation center). All other reactions (damage, wobble, shake, impact star) remain strictly per-target. AC-RD-03 tests this shape.
+
 **Rule 8 — Wobble Spike Tween Behavior**
 
 ```gdscript
 func _trigger_wobble_spike(target: Stickman, is_head: bool) -> void:
-    var peak = 3.0 if is_head else 2.7
-    var material: ShaderMaterial = target.sprite.material  # the per-instance duplicated material per shader GDD
+    var peak: float = minf(3.0 if is_head else 2.7, 4.0)  # defensive clamp at call site — shader safe range [0.0, 4.0]
+    # Route through the shader GDD's set_intensity() helper (dev-build clamp + warning on >4.0),
+    # NOT raw set_shader_parameter — per Crayon Wobble Shader GDD Edge Case "intensity > 4.0".
+    # The helper writes to the per-instance duplicated material (shader GDD Rule 3; see E16).
+    target.wobble.set_intensity(peak)  # immediate spike
     var tween = create_tween()
-    tween.set_pause_mode(Tween.TWEEN_PAUSE_STOP)  # respect Engine.time_scale
-    material.set_shader_parameter(&"wobble_intensity", peak)  # immediate
-    tween.tween_method(
-        func(v): material.set_shader_parameter(&"wobble_intensity", v),
-        peak, 1.0, 0.3
-    )
+    tween.tween_method(target.wobble.set_intensity, peak, 1.0, 0.3) \
+        .set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)  # cubic ease-out per shader GDD spike contract
 ```
 
-Concurrent spikes compound (no `kill()` on prior tween) — per H&D Edge Case "Two simultaneous impact spikes" + Crayon Wobble Shader GDD Rule 8. The tween uses scaled time so during kill-shot freeze the spike slows naturally.
+**Time-scale note**: no pause-mode configuration is needed. `Tween.set_pause_mode` governs behavior under `get_tree().paused` only (Godot 4 default is `TWEEN_PAUSE_BOUND` — bound to the creating node), and has nothing to do with `Engine.time_scale`. Tweens advance on time-scale-scaled delta by default, so the spike slows naturally to 5% during kill-shot freeze with zero special setup (see E5).
+
+Concurrent spikes overlap without cancelling — the implementation MUST NOT call `kill()` on the prior tween. Each tween writes the parameter independently; the LATEST write wins (NOT a sum — see E11), per H&D Edge Case "Two simultaneous impact spikes" + Crayon Wobble Shader GDD Rule 8.
 
 **Rule 9 — Weapon Detection Patterns (per pattern dispatch)**
 
@@ -204,7 +227,7 @@ Concurrent spikes compound (no `kill()` on prior tween) — per H&D Edge Case "T
 | **Melee swing (mocio)** | Area2D activated on swing-start, deactivated on swing-end | Per-swing `already_hit_this_swing` Dictionary (Rule 4) | ~0.3s scaled time | Off-center impulse for spin (Movement angular response). Tween scaled to `time_scale`. |
 | **Projectile (slingshot)** | Area2D on a moving RigidBody2D (or CharacterBody2D) | Implicit via `queue_free` on first hit | Until first hit OR despawn | No `already_hit` needed: the body destroys itself on hit. |
 | **AOE explosion (bomb)** | Synchronous `intersect_shape` query at detonate | N/A — one-shot query | Single frame | Always BODY classification. Mask = `STICKMAN (2)`. |
-| **Stat-disruptor (banana)** | Area2D brief activation (~0.25s) | Per-swing `already_hit_this_swing` | ~0.25s | Knockback-only OR low base_damage — Weapons GDD specifies. |
+| **Stat-disruptor (banana)** | Thrown Area2D projectile (direct hit), then a persistent `BananaFloor` Area2D floor-peel hazard at the landing point (weapons.md Rule 7) | Projectile: transitions to floor-peel on first hit; peel: single-trigger `peel_triggered` flag | Projectile: until first hit / 640 px / wall contact. Peel: 3.5s | Direct hit: `base_damage = 3`, heavy knockback — standard Combat dispatch. Peel slip: pure impulse via `stickman.apply_external_impulse`, bypasses Combat entirely (Weapons owns). |
 
 Combat owns dispatch logic per pattern; Weapons GDD owns per-weapon data (damage, radius, knockback magnitude, swing duration, projectile speed).
 
@@ -252,13 +275,13 @@ There is NO Combat-level state machine. All per-hit logic is in `dispatch_hit()`
 | Other System | Direction | Interface | Notes |
 |---|---|---|---|
 | **Health & Damage** (downstream, hard) | Push | `apply_damage(target, damage, hit_location, knockback) -> DamageResult` per live hit. Combat reads `result.final_damage`, `result.was_headshot`, `result.was_lethal`. | The dead-stickman guard is in H&D, not Combat — Combat just checks `final_damage <= 0` to gate reactions. |
-| **Movement** (downstream, hard) | Push (corpse path only) | `Movement.apply_external_impulse(impulse)` for AOE knockback on dead stickmen (Option C). For live stickmen, knockback flows via H&D's `pending_knockback`. | Combat enumerates RigidBody2D in bomb radius; for dead targets, bypasses H&D and calls Movement directly. |
+| **Movement** (downstream, hard) | Push (corpse path only) | `stickman.apply_external_impulse(impulse)` — 1-arg method on the body — for AOE knockback on DEAD stickmen only (Option C). For live stickmen, knockback flows EXCLUSIVELY via H&D's `pending_knockback` (no direct impulse). | Combat enumerates RigidBody2D in bomb radius; for dead targets only, bypasses H&D and applies the impulse directly. |
 | **Crayon Wobble Shader** (downstream, hard) | Push | `target.sprite.material.set_shader_parameter(&"wobble_intensity", peak)` + Tween to 1.0 over 0.3s. Peak is 2.7 (body) or 3.0 (head). Concurrent spikes compound. | Combat owns the spike trigger; shader GDD owns the parameter contract. |
 | **Camera / View** (downstream, hard) | Push | `CameraShake.shake(camera, 3.0, 0.15)` per hit. Multi-source shakes stack additively (Camera GDD Rule 2). | Camera shake on EVERY live hit, including AOE per-target. |
 | **Audio** (downstream, hard) | Push | `AudioBus.play_sfx_2d(weapon.hit_sfx, position)` per hit; `AudioBus.play_sfx_2d(headshot_accent_sfx, position)` additionally on HEAD hits | Per-weapon hit SFX is owned by Weapons GDD; the headshot accent SFX is owned by Audio GDD's catalogue. |
 | **VFX / Particles** (downstream, hard — provisional) | Push | `VFX.spawn_impact_star(position, was_headshot)` — 1.4× larger star on headshots per Art Bible 2.3 + H&D V/A | VFX GDD not yet authored. Provisional contract — Combat will implement against this signature when VFX is designed. |
 | **Input** (upstream, soft — via Weapons) | Pull | Combat does not read Input directly. Weapons (or Stickman controller) detect `Input.is_action_just_pressed(&"attack")` and call `weapon.swing_start()`. | The weapon is the layer that bridges Input and Combat. |
-| **Weapons** (upstream, hard — owns data) | Configuration | Weapons provides per-weapon data: `base_damage: int`, `base_knockback: float`, `hit_sfx: AudioStream`, hitbox geometry, swing duration, projectile speed, AOE radius, AOE D_max/D_min, AOE K_max/K_min | Weapons GDD not yet authored — Combat defines the data contract Weapons must satisfy. |
+| **Weapons** (upstream, hard — owns data) | Configuration | Weapons provides per-weapon data: `base_damage: int`, `base_knockback: float`, `hit_sfx: AudioStream`, hitbox geometry, swing duration, projectile speed, AOE radius, AOE D_max/D_min, AOE K_max/K_min | Weapons GDD ✅ authored (weapons.md) — satisfies this contract. Authored bomb: R=160, D_max=100, D_min=20, K_max=2400, K_min=600. |
 | **Bot AI** (upstream, hard — same path as player) | Pull | Bot AI calls `weapon.swing_start()` when its decision tree fires "attack". Same code path as Input; Bot AI just supplies the trigger. | Bots use Combat exactly like the player. |
 | **Round State Machine** (downstream, none direct) | None | RSM observes H&D's `died` signal directly (NOT a Combat signal). Combat fires no signals. | If H&D's `died` fires from a Combat-driven kill, RSM picks it up via H&D, not Combat. |
 | **Stickman Spawning** (peer, hard composition) | Compose | Spawns each stickman with the HeadHitbox + BodyHitbox children configured per Rule 2 | Hitbox geometry is Combat's contract; Spawning instantiates it. |
@@ -314,23 +337,23 @@ Clamped: `aoe_damage = clamp(round(value), D_min, D_max)`. If `d >= R`: target i
 | Variable | Symbol | Type | Range | Description |
 |---|---|---|---|---|
 | Distance | `d` | float | [0, R) px | Distance from bomb center C to target center |
-| Radius | `R` | float | [50, 300] px | Bomb explosion radius — owned by Weapons GDD (placeholder 200) |
-| Max damage | `D_max` | int | [1, 100] | Damage at center (d=0) — Weapons GDD owns (placeholder 50) |
-| Min damage | `D_min` | int | [1, D_max] | Damage at edge — Weapons GDD owns (placeholder 15) |
+| Radius | `R` | float | [50, 300] px | Bomb explosion radius — owned by Weapons GDD (authored: **160**, weapons.md) |
+| Max damage | `D_max` | int | [1, 100] | Damage at center (d=0) — Weapons GDD owns (authored: **100** = MAX_HP, weapons.md) |
+| Min damage | `D_min` | int | [1, D_max] | Damage at edge — Weapons GDD owns (authored: **20**, weapons.md) |
 | Output damage | `aoe_damage` | int | [D_min, D_max] | `base_damage` passed to `apply_damage(target, ..., BODY, ...)` |
 
 **Output Range**: `[D_min, D_max]` inclusive. H&D further clamps to remaining HP for overkill.
 
-**Worked example** (R=200, D_max=50, D_min=15):
+**Worked example** (authored bomb values, weapons.md: R=160, D_max=100, D_min=20):
 | Target distance | Computed | Final (rounded) |
 |---|---|---|
-| 0 px (center) | 15 + 35 × 1.0 = 50 | **50** |
-| 100 px (half R) | 15 + 35 × 0.5 = 32.5 | **33** |
-| 190 px (edge) | 15 + 35 × 0.05 = 16.75 | **17** |
-| 200 px (boundary) | not called — outside query radius | n/a |
+| 0 px (center) | 20 + 80 × 1.0 = 100 | **100** |
+| 80 px (half R) | 20 + 80 × 0.5 = 60 | **60** |
+| 152 px (edge, 0.95R) | 20 + 80 × 0.05 = 24 | **24** |
+| 160 px (boundary) | not called — outside query radius | n/a |
 
 **Boundary behavior**:
-- `d=0, D_max=50`: full damage. If target HP ≤ 50, this is a one-shot kill — intentional for centered hits.
+- `d=0, D_max=100`: full damage. `D_max = 100 = MAX_HP` — a direct-center bomb hit one-shots a full-HP stickman. Intentional design ceiling (weapons.md Rule 6), counter-balanced by the 1.2s telegraphed fuse.
 - `R=0`: degenerate; query returns nothing (geometric impossibility). Validated in Weapons GDD asset import.
 - `D_min=D_max`: flat damage across radius. Valid but loses the "closer is better" drama.
 
@@ -354,21 +377,21 @@ Same linear-falloff shape as F2; independently tunable knockback values.
 | Bomb center | `C` | Vector2 | within arena bounds | Detonation point |
 | Target center | `T` | Vector2 | within arena bounds | Target stickman position |
 | Distance | `d` | float | [0, R) px | `(T-C).length()` |
-| Radius | `R` | float | [50, 300] px | Same as F2 |
-| Max knockback | `K_max` | float | [600, 2000] px/s | At center — Weapons GDD owns (placeholder 1500) |
-| Min knockback | `K_min` | float | [100, K_max] px/s | At edge — Weapons GDD owns (placeholder 400) |
+| Radius | `R` | float | [50, 300] px | Same as F2 (authored: 160) |
+| Max knockback | `K_max` | float | [600, 2400] px/s | At center — Weapons GDD owns (authored: **2400**, bomb — the roster max) |
+| Min knockback | `K_min` | float | [100, K_max] px/s | At edge — Weapons GDD owns (authored: **600**, bomb) |
 | Knockback dir | `knockback_direction` | Vector2 | unit vector | Outward radial; fallback at d→0 |
 | Knockback magnitude | `knockback_magnitude` | float | [K_min, K_max] px/s | Scalar |
 | Output | `aoe_knockback_vector` | Vector2 | magnitude [K_min, K_max] | Vector passed to `apply_damage` (alive) or `apply_external_impulse` (dead) |
 
-**Output Range**: magnitude `[K_min, K_max]` px/s — within Movement's expected impulse range (Movement F2 uses 600-1500 px/s typical examples).
+**Output Range**: magnitude `[K_min, K_max]` px/s. No hard clamp exists downstream (ADR-0001): a live target hit at K_max = 2400 is shoved ≈ J/20 ≈ **120 px** (measured, Movement F3); a corpse flies ≈ 0.87 × J/6 ≈ **350 px**. Both stay within arena bounds (weapons.md roster sanity check).
 
-**Worked example** (R=200, K_max=1500, K_min=400):
+**Worked example** (authored bomb values, weapons.md: R=160, K_max=2400, K_min=600):
 | d | Magnitude | Direction (T relative to C) | Vector |
 |---|---|---|---|
-| 0 px | 1500 (max) | degenerate; fallback random unit vector | random × 1500 |
-| 100 px | 400 + 1100 × 0.5 = 950 | (T-C).normalized() | direction × 950 |
-| 190 px | 400 + 1100 × 0.05 = 455 | (T-C).normalized() | direction × 455 |
+| 0 px | 2400 (max) | degenerate; fallback random unit vector | random × 2400 |
+| 80 px | 600 + 1800 × 0.5 = 1500 | (T-C).normalized() | direction × 1500 |
+| 152 px | 600 + 1800 × 0.05 = 690 | (T-C).normalized() | direction × 690 |
 
 ### Formula F4 — Per-Weapon Knockback (Non-AOE, with HEAD Scalar)
 
@@ -416,9 +439,10 @@ Hybrid mechanism — engine `area_entered` + explicit Dictionary safety net (Rul
 on swing_start():
     already_hit_this_swing.clear()
     hitbox.monitoring = true
-    # Catch "already inside on enable" edge case (gameplay-programmer feasibility note)
-    for area in hitbox.get_overlapping_areas():
-        _on_area_entered(area)
+    # Catch "already inside on enable" edge case — DEFERRED one-physics-frame poll (Rule 4.3):
+    # await one physics frame, then poll get_overlapping_areas() and seed the buffer.
+    # (Synchronous polling right after enable is a no-op — overlap lists update in the physics step.)
+    _poll_pre_existing_overlaps()   # async; dedup via already_hit_this_swing either way
 
 on area_entered(area):
     var stickman = _resolve_stickman_owner(area)
@@ -449,7 +473,7 @@ on swing_end():
 **Boundary behavior**:
 - All 4 stickmen in swing arc: 4 dispatches in 1 frame (per Rule 4). Performance budget per AC-PF-02 covers this.
 - Stickman enters → exits → re-enters within 0.3s window: engine fires `area_entered` twice, but `already_hit_this_swing.has(stickman)` returns true on second entry → no dispatch. Single hit guaranteed.
-- Stickman already inside on `monitoring=true` enable: caught by `get_overlapping_areas()` poll at swing_start.
+- Stickman already inside on `monitoring=true` enable: caught by the deferred one-physics-frame poll (Rule 4.3) — or by engine re-emission of `area_entered` on the next physics update, whichever mechanism implementation verification keeps. Dedup via `already_hit_this_swing` makes both safe together.
 
 ## Edge Cases
 
@@ -459,7 +483,7 @@ on swing_end():
 
 ### E2 — Bomb explodes inside or behind a wall (line-of-sight occlusion)
 
-- **If a bomb detonates with a wall between it and a stickman**: `intersect_shape` queries shape overlap, NOT line-of-sight. If the stickman's `RigidBody2D` is geometrically within radius `R` of `C`, they are hit regardless of wall geometry. **MVP behavior: no LOS check** (chaos pillar, Pillar 2). A bomb on the other side of a thin wall still affects nearby stickmen. Documented as deliberate design; flagged for V1 if playtests surface unfairness ("I died from a bomb I couldn't see"). The Movement Rule 9 collision setup handles this naturally — bombs don't query walls, they query the STICKMAN layer.
+- **If a bomb detonates with a wall between it and a stickman**: `intersect_shape` queries shape overlap, NOT line-of-sight. If the stickman's `RigidBody2D` is geometrically within radius `R` of `C`, they are hit regardless of wall geometry. **MVP behavior: no LOS check** (Pillar 2 — weapons create drama; attribution consistent with Rule 5, the Locked table, and AC-EC-02). A bomb on the other side of a thin wall still affects nearby stickmen. Documented as deliberate design; flagged for V1 if playtests surface unfairness ("I died from a bomb I couldn't see"). The Movement Rule 9 collision setup handles this naturally — bombs don't query walls, they query the STICKMAN layer.
 
 ### E3 — Player throws bomb at own feet (self-damage / friendly fire)
 
@@ -473,9 +497,9 @@ on swing_end():
 
 ### E5 — Melee swing during kill-shot freeze (`Engine.time_scale = 0.05`)
 
-- **If a melee swing is in progress when RSM triggers kill-shot freeze**: the swing's tween (Rule 8) uses `Tween.TWEEN_PAUSE_STOP` (default), so it slows to 5% along with everything else. The 0.3s scaled swing window becomes 6s real time. The hitbox `monitoring=true` continues (it's a static property, not time-dependent). If a stickman drifts into the active hitbox during the slow-mo window, `area_entered` fires and the buffer-resolve mechanism dispatches normally. This is **cinematic and intentional** — the killing blow's arc still counts during the freeze.
+- **If a melee swing is in progress when RSM triggers kill-shot freeze**: tweens advance on `Engine.time_scale`-scaled delta by default, so the swing's tween (Rule 8) slows to 5% along with everything else — no pause-mode configuration involved (pause mode governs `get_tree().paused` only; see Rule 8 time-scale note). The 0.3s scaled swing window becomes 6s real time. The hitbox `monitoring=true` continues (it's a static property, not time-dependent). If a stickman drifts into the active hitbox during the slow-mo window, `area_entered` fires and the buffer-resolve mechanism dispatches normally. This is **cinematic and intentional** — the killing blow's arc still counts during the freeze.
 
-- During the freeze, the wobble spike Tween on the struck stickman ALSO slows (TWEEN_PAUSE_STOP) — the spike-and-decay reads as elongated alongside the time-scaled physics, reinforcing the cinematic moment.
+- During the freeze, the wobble spike Tween on the struck stickman ALSO slows (same time-scale-scaled delta) — the spike-and-decay reads as elongated alongside the time-scaled physics, reinforcing the cinematic moment.
 
 ### E6 — Weapon hitbox follows swinging stickman who gets knocked back mid-swing
 
@@ -487,11 +511,11 @@ on swing_end():
 
 ### E8 — All 4 stickmen in bomb radius simultaneously (4-stickman pile-up)
 
-- **If a bomb's `intersect_shape` returns all 4 stickmen**: the loop in Rule 5 iterates all 4. Each gets independent `apply_damage` (alive) + `apply_external_impulse` (corpse) + the full reaction chain. H&D's per-stickman `pending_knockback` accumulates each target's knockback independently. Camera shake stacks (4 calls within one frame; Camera GDD supports stacking). Audio pool (8 slots per Audio GDD) handles up to 4 weapon-hit + 4 headshot-accent SFX = 8 — exactly at capacity, no dropouts expected. **If the bomb kills the last 2 alive stickmen simultaneously** (e.g., player + last bot both at low HP): both `died` signals fire in the same frame. RSM must arbitrate "two players died simultaneously" (draw / tiebreaker). This resolution is owned by RSM, not Combat — flagged in OQ-COM-01.
+- **If a bomb's `intersect_shape` returns all 4 stickmen**: the loop in Rule 5 iterates all 4. Live stickmen get `apply_damage` (knockback via `pending_knockback`) + the reaction chain; dead stickmen get ONLY the direct `stickman.apply_external_impulse` (dead-only direct-impulse model, Rule 5 — never both paths on the same target). H&D's per-stickman `pending_knockback` accumulates each live target's knockback independently. Camera shake stacks (up to 4 calls within one frame; Camera GDD supports stacking). Audio: per-target hit SFX are suppressed for AOE (Rule 7) and AOE is always BODY so no headshot accents can fire — the detonation produces exactly **1 SFX** (`bomb_explode`), trivially under the 8-slot pool (Audio GDD). **If the bomb kills the last 2 alive stickmen simultaneously** (e.g., player + last bot both at low HP): both `died` signals fire in the same frame. RSM batches same-frame deaths via its deferred check (RSM Rule 9): if all remaining stickmen died together, the round is a **DRAW** — no win credited. Resolution owned by RSM, not Combat (OQ-COM-01 RESOLVED).
 
 ### E9 — Multiple AOE detonations same frame (rapid bombs)
 
-- **If two bombs detonate in the same `_physics_process` frame**: each runs its own `intersect_shape` independently. Stickmen in both blast zones receive two `apply_damage` calls (one per bomb) and two `apply_external_impulse` calls. H&D accumulates both knockbacks via vector add. Camera shake stacks (8 shake calls if 4 stickmen × 2 bombs all overlap). Audio pool may saturate (16 SFX in one frame > pool size 8) — excess SFX dropped silently per Audio GDD Rule 2. Acceptable degradation in extreme chaos; documented.
+- **If two bombs detonate in the same `_physics_process` frame**: each runs its own `intersect_shape` independently. LIVE stickmen in both blast zones receive two `apply_damage` calls (one per bomb) — H&D accumulates both knockbacks via vector add; DEAD stickmen receive two direct `apply_external_impulse` calls (one per bomb). No target ever receives both paths from the same bomb. Camera shake stacks (8 shake calls if 4 live stickmen × 2 bombs all overlap). Audio: 2 `bomb_explode` one-shots total (per-target SFX suppressed for AOE, Rule 7) — well under pool size 8; no saturation.
 
 ### E10 — Hit on stickman whose `died` fires same frame from prior hit (timing race)
 
@@ -499,7 +523,7 @@ on swing_end():
 
 ### E11 — Wobble spike Tween conflict (rapid sequential hits)
 
-- **If a stickman is hit twice within 0.3s**: the second hit creates a new wobble Tween (per Rule 8). The implementation MUST NOT call `kill()` on the prior tween — concurrent tweens compound (per H&D Edge Case "Two simultaneous impact spikes"). The shader's `wobble_intensity` may briefly exceed the documented `[0.0, 4.0]` safe range during compounding (e.g., two spikes at 2.7 each could sum to >4.0 if naively added — but in practice each tween writes the parameter independently; the LATEST write wins, NOT a sum). Crayon Wobble Shader GDD Edge Case "Two simultaneous impact spikes on the same sprite" already documents this as desired/acceptable. No special handling needed.
+- **If a stickman is hit twice within 0.3s**: the second hit creates a new wobble Tween (per Rule 8). The implementation MUST NOT call `kill()` on the prior tween — concurrent tweens overlap, both keep running (per H&D Edge Case "Two simultaneous impact spikes"). The shader's `wobble_intensity` may briefly exceed the documented `[0.0, 4.0]` safe range during compounding (e.g., two spikes at 2.7 each could sum to >4.0 if naively added — but in practice each tween writes the parameter independently; the LATEST write wins, NOT a sum). Crayon Wobble Shader GDD Edge Case "Two simultaneous impact spikes on the same sprite" already documents this as desired/acceptable. No special handling needed.
 
 ### E12 — Swing during `get_tree().paused = true` (real pause, not freeze)
 
@@ -535,7 +559,7 @@ Other reactions still fire. The flagged risk (gameplay-programmer Risk 2) is mit
 
 | System | Hard / Soft | Interface | Notes |
 |---|---|---|---|
-| **Weapons** | Hard (data contract) | Per-weapon: `base_damage: int`, `base_knockback: float`, `hit_sfx: AudioStream`, `is_aoe: bool`, AOE `R/D_max/D_min/K_max/K_min`, hitbox geometry, swing duration, projectile speed | Weapons GDD not yet authored — Combat defines the data CONTRACT it expects from Weapons. |
+| **Weapons** | Hard (data contract) | Per-weapon: `base_damage: int`, `base_knockback: float`, `hit_sfx: AudioStream`, `is_aoe: bool`, AOE `R/D_max/D_min/K_max/K_min`, hitbox geometry, swing duration, projectile speed | Weapons GDD ✅ authored (weapons.md) — contract satisfied. Authored values: mocio 20 HP / slingshot 25 HP / banana 3 HP; bomb R=160, D_max=100, D_min=20, K_max=2400, K_min=600. |
 | **Input** | Soft (indirect via Weapons) | Combat does not read Input directly. Input → Weapons (`is_action_just_pressed(&"attack")` triggers `weapon.swing_start()`) → Combat dispatched on hit | One-hop indirection; Combat is downstream of Input via Weapons. |
 | **Bot AI** | Soft (indirect via Weapons) | Bot AI's behavior tree fires `weapon.swing_start()` when its decision evaluates "attack" | Same indirection as Input. |
 
@@ -544,7 +568,7 @@ Other reactions still fire. The flagged risk (gameplay-programmer Risk 2) is mit
 | System | Hard / Soft | Interface | Notes |
 |---|---|---|---|
 | **Health & Damage** | Hard | `apply_damage(target, base_damage, hit_location, knockback) -> DamageResult` per live hit. Combat reads `result.final_damage`, `result.was_headshot`, `result.was_lethal`. | Corpse hits: H&D returns `final_damage=0` → Combat suppresses reactions per AC-EC-01. |
-| **Movement** | Hard (corpse-knockback path) | `Movement.apply_external_impulse(impulse)` for AOE knockback on dead stickmen (Option C hybrid per Movement Rule 10) | Live targets get knockback via H&D `pending_knockback` chain. Combat directly calls Movement only for corpses. |
+| **Movement** | Hard (corpse-knockback path) | `stickman.apply_external_impulse(impulse)` — 1-arg method on the body — for AOE knockback on DEAD stickmen only (Option C hybrid per Movement Rule 10) | Live targets get knockback EXCLUSIVELY via the H&D `pending_knockback` chain (no direct impulse). Combat calls the direct-impulse API only for corpses. |
 | **Crayon Wobble Shader** | Hard | `target.sprite.material.set_shader_parameter(&"wobble_intensity", peak)` + Tween to 1.0 over 0.3s. Peak 2.7 (BODY) or 3.0 (HEAD). | Per-instance material per shader GDD Rule 3. Defensive check in E16. |
 | **Camera / View** | Hard | `CameraShake.shake(camera, 3.0, 0.15)` per live hit. Multi-source stacks. | Registry: `combat_hit_shake_magnitude=3.0`, `combat_hit_shake_duration=0.15` (camera-view.md owns these values). |
 | **Audio** | Hard | `AudioBus.play_sfx_2d(weapon.hit_sfx, target.global_position)` per hit. Additionally `AudioBus.play_sfx_2d(headshot_accent_sfx, position)` on HEAD. | Per-weapon SFX is Weapons GDD data; the headshot accent is Audio catalog. |
@@ -571,12 +595,13 @@ Other reactions still fire. The flagged risk (gameplay-programmer Risk 2) is mit
 
 When the following GDDs are authored, they must mention Combat in their dependencies:
 
-- **Weapons** (not yet authored): must list Combat as Hard downstream — Weapons provides the data contract Combat consumes (per-weapon damage, knockback, SFX, hitbox geometry, AOE parameters). Each weapon's `swing_start()` triggers Combat's dispatch chain.
+- **Weapons** (✅ authored 2026-07-05, verified 2026-07-05): lists Combat as Hard — weapons call `Combat.dispatch_hit` / `Combat.dispatch_hit_aoe` and satisfy the data contract (per-weapon damage, knockback, SFX, hitbox geometry, AOE parameters — weapons.md registry). Bidirectional link confirmed.
 - **VFX / Particles** (not yet authored): must list Combat as Hard upstream — Combat calls `VFX.spawn_impact_star(position, was_headshot)` per hit.
-- **Round State Machine** (not yet authored): listens to H&D's `died` signal (already documented), but should note that Combat is the most common cause of `died` events. RSM does NOT depend on Combat directly — clean separation maintained.
+- **Round State Machine** (✅ authored 2026-07-05, verified 2026-07-05): observes H&D's `died` signal, NOT a Combat signal — clean separation confirmed. RSM Rule 9 (deferred same-frame death batching → DRAW) resolves Combat OQ-COM-01. Bidirectional link confirmed.
 - **Stickman Spawning** (not yet authored): must list Combat as Hard composition — instantiate HeadHitbox + BodyHitbox per Rule 2 geometry on every stickman scene.
+- **Bot AI** (not yet authored): must list Combat as indirect downstream — Bot AI triggers `weapon.swing_start()` (same code path as Input); it never calls a Combat API directly. Mirrors this GDD's Interactions table.
 
-The Movement GDD's Rule 9 layer table needs an extension to add layer 5 (WEAPON_HITBOX). This is a Combat-owned addition that extends Movement's locked layer registry. **Action**: when Combat is approved, add a note to Movement's Rule 9 referring readers to Combat Rule 10 for layer 5 details.
+The Movement GDD's Rule 9 layer table needed an extension to add layer 5 (WEAPON_HITBOX) — **done**: movement.md's Bidirectional Consistency Note now confirms the layer-5 extension via Combat Rule 10 (verified 2026-07-05; see also OQ-COM-10, resolved).
 
 The H&D GDD already lists Combat as Hard downstream. ✓
 The Camera/View GDD already lists Combat as Hard downstream (hit shake). ✓
@@ -621,7 +646,8 @@ Combat is mostly a wiring system — most "feel" knobs live in the systems Comba
 
 - **`HEAD_KNOCKBACK_SCALAR` × per-weapon `base_knockback`** (Weapons GDD data): the actual head-hit knockback is the product. There is no hard clamp (ADR-0001): a 1.5× head scalar on `base_knockback = 1500` gives J = 2250 px/s → live shove ≈ J/20 ≈ 112 px (lerp + damping bleed the excess). Edge case: a head-hit kills the target → the lerp is skipped on the dead body → the corpse launches ≈ 4× farther (measured, Movement F3). This is desired (Pillar 4 — kill is a physical event).
 - **`HEAD_HITBOX_RADIUS` × `BODY_HITBOX_HEIGHT`**: the head hitbox sits ~20 px above body center; if body hitbox extends too high (>80 px), the body shape covers the head region, and tie-breaks become more frequent. Keep height ≤ 80 to maintain head-vs-body distinction.
-- **`WOBBLE_SPIKE_BODY_PEAK` × shader's safe range** (per Crayon Wobble Shader GDD): peak above 4.0 → undefined behavior. Combat clamps via `min(peak, 4.0)` defensively at the call site.
+- **`WOBBLE_SPIKE_BODY_PEAK` × shader's safe range** (per Crayon Wobble Shader GDD): peak above 4.0 → undefined behavior. Combat clamps via `minf(peak, 4.0)` defensively at the call site (Rule 8 code); the shader-side `set_intensity()` helper additionally clamps + warns in dev builds — double guard.
+- **Knockback × target intent — chase-absorption (movement.md E16, measured)**: a target actively steering toward the hitter absorbs part of the shove — its steering lerp fights the impulse from frame 1. Measured in combat-vertical-slice (2026-07-05, J=700): **21–26 px displacement chasing vs ~35 px standing — a 30–40% reduction**. Knockback reads strongest against idle/aiming targets, weakest against committed chasers. Intentional (intention-vs-physics); when tuning `HEAD_KNOCKBACK_SCALAR` or per-weapon `base_knockback`, evaluate feel against BOTH standing and chasing targets.
 - **AOE knockback magnitudes (Weapons-owned) × Movement's knockback envelope**: there is no hard clamp (ADR-0001) — AOE knockback above MOVE_SPEED decays geometrically on live targets (shove ≈ J/20, Movement F3); bomb-launched dead bodies keep the full impulse under damping only (≈ 4× farther, measured). Documented in E5.
 
 ### Tuning Workflow
@@ -631,6 +657,7 @@ Combat is mostly a wiring system — most "feel" knobs live in the systems Comba
 3. **Week 3 hitbox calibration**: adjust `HEAD_HITBOX_RADIUS` and body dimensions based on player frustration ("I aimed at the head but missed" or "headshots feel cheap"). 15 px → 12 px = harder; 15 px → 18 px = easier.
 4. **Week 4 polish**: adjust wobble peaks and timing if hit feedback feels under-/over-juiced.
 5. **`HEAD_KNOCKBACK_SCALAR` is the most likely tuning lever** — easy to evaluate ("does a head hit feel different from a body hit?"). 1.5 is a starting point; 1.3–1.8 are all defensible.
+6. **Knockback-feel evaluations must cover both target intents**: chase-absorption (movement.md E16, Knob Interactions above) means a chasing bot displaces 30–40% less than a standing one at the same J. Any playtest that only tests standing targets will over-estimate knockback strength against real match behavior.
 
 The reaction chain (Rule 7) is NOT a tuning concern — its values come from the registry constants owned by H&D, Camera, Audio, Wobble Shader. Combat reads and dispatches; tuning happens in those GDDs.
 
@@ -658,7 +685,7 @@ Combat does NOT own:
 
 **Visual contract enforcement** (per Rule 7):
 
-The 5-reaction chain must fire ATOMICALLY for every live hit. "Atomic" meaning: if `apply_damage` returns `final_damage > 0`, all four other reactions (wobble, shake, audio, VFX) fire within the same `_physics_process` frame, in the order specified in Rule 7. No reaction may be conditionally skipped on a code path that reaches a live target. AC-RD-01 enforces this.
+The 5-reaction chain must fire ATOMICALLY for every live hit. "Atomic" meaning: all reactions execute synchronously within the single `_dispatch` call — if `apply_damage` returns `final_damage > 0`, the other reactions (wobble, shake, audio, VFX) fire in Rule 7's order before `_dispatch` returns; no reaction is deferred to a later frame. Precision on timing: melee/projectile dispatch runs inside `_resolve_buffer`, which executes via the deferred queue at the end of the same engine iteration as the physics step that detected the hit (one deferred hop after the signal — not literally inside `_physics_process`); AOE dispatch is fully synchronous inside `detonate()`. No reaction may be conditionally skipped on a code path that reaches a live target — the single codified exception is the AOE per-target SFX suppression (Rule 7). AC-RD-01 enforces this.
 
 **Per-hit reaction timing** (within one frame):
 
@@ -689,7 +716,9 @@ The audio reaction layer is fully specified by the Audio GDD's catalog (Audio GD
 
 **Audio pool considerations** (per Audio GDD `audio_sfx_pool_size = 8`):
 
-In peak chaos (4-stickman bomb pile-up + 1 weapon swing landing same frame): 1 explosion + 4 implicit per-target hit SFX (suppressed for AOE — only 1 explosion plays) + 4 headshot accents (if all bomb hits classified BODY, no headshot accents → 0) + 1 melee hit SFX + 1 melee headshot accent if applicable = **2-3 SFX in worst frame**, well under pool size 8.
+In peak chaos (4-stickman bomb pile-up + 1 melee swing landing in the same frame): 1 `bomb_explode` (per-target AOE SFX suppressed per Rule 7; AOE is always BODY → 0 headshot accents possible) + 1 melee hit SFX + 1 melee headshot accent (if HEAD) = **2–3 SFX in the worst frame**, well under pool size 8. Same math holds in E8 (single bomb: 1 SFX) and E9 (two bombs: 2 SFX).
+
+**Hit SFX volume modulation** (per H&D V/A audio table, health-damage.md): the weapon-hit SFX volume scales with `final_damage / MAX_HP` (small hit quieter, big hit louder). **Owner: Combat** — Combat holds the `DamageResult` at dispatch time and passes the ratio (or resulting volume) to `AudioBus.play_sfx_2d`; the ratio→dB mapping curve is owned by the Audio GDD.
 
 Audio dropout protection: Combat does NOT pre-check pool capacity — it just fires `play_sfx_2d`. Audio GDD handles dropouts silently. Acceptable degradation.
 
@@ -716,24 +745,38 @@ Combat is in-world physics + dispatch infrastructure — it never touches a `Con
 > - **AC-EC-02**: bomb wall-occlusion is NOT applied (no LOS checks). Pillar 2 — chaos.
 > - **Swing window timing**: scaled-time Tween (slows during kill-shot freeze for cinematic effect).
 
+> **Test harness tagging** (adopted from movement.md): physics-shaped criteria are tagged
+> **[pure logic]** — direct method call on the script under test (e.g., invoking `_on_area_entered`
+> with a mock Area2D, then `_resolve_buffer`), assert immediately, no physics stepping —
+> **[sim]** — requires `scene_runner` with a real `PhysicsServer2D` and `simulate_frames(n)`
+> (Area2D overlap signals, monitoring toggles, `intersect_shape`, tween decay); [sim]-tagged
+> criteria belong to the integration bucket even when listed under a Logic group — or
+> **[static analysis]** — verified by code review / grep, no runtime execution.
+> **NEVER use `create_timer` for frame-counted assertions** — await physics frames via
+> `simulate_frames(n)`.
+> **≥3-frame settle guard** (combat-vertical-slice REPORT, 2026-07-05): `linear_velocity` reads
+> STALE in the frame `apply_central_impulse` is called (the physics server updates at step end).
+> Any velocity/displacement assertion after an impulse must `simulate_frames(3)` or more before
+> reading. Applies in particular to AC-HD-03 and AC-CS-05.
+
 ### H1 — Hit Detection Correctness (Logic, BLOCKING)
 
-Test location: `tests/unit/combat/`
+Test location: `tests/unit/combat/` for [pure logic]; `tests/integration/combat/` for [sim]
 
-- **AC-HD-01 — Melee swing fires apply_damage exactly once per victim per swing**: GIVEN a melee swing window opens, WHEN the hitbox overlaps a live stickman's HeadHitbox or BodyHitbox, THEN `apply_damage` is called exactly once for that victim during the swing window with correct `base_damage`, non-zero `knockback`, and `hit_location` per F1.
-- **AC-HD-02 — Projectile impact fires apply_damage and frees node**: GIVEN a projectile in flight, WHEN its Area2D overlaps any stickman hitbox, THEN `apply_damage` is called exactly once AND the projectile node is `queue_free`d (`is_instance_valid(projectile) == false` next frame); no second `apply_damage` from the freed node.
-- **AC-HD-03 — AOE bomb: damage on live, impulse on all**: GIVEN a bomb detonates with N live and M dead stickmen in radius, WHEN AOE enumeration completes, THEN `apply_damage` is called exactly N times AND `Movement.apply_external_impulse` is called exactly (N+M) times.
-- **AC-HD-04 — Head-only overlap → HEAD**: GIVEN a weapon overlaps only HeadHitbox, WHEN F1 resolves, THEN `hit_location == HEAD`.
-- **AC-HD-05 — Body-only overlap → BODY**: GIVEN a weapon overlaps only BodyHitbox, WHEN F1 resolves, THEN `hit_location == BODY`.
-- **AC-HD-06 — Simultaneous overlap → HEAD wins**: GIVEN a weapon overlaps BOTH HeadHitbox and BodyHitbox in the same frame for the same target, WHEN F1's deferred buffer resolves at frame end, THEN `hit_location == HEAD` regardless of signal-emission order.
-- **AC-HD-07 — AOE always BODY regardless of head overlap**: GIVEN a bomb radius geometrically covers a stickman's HeadHitbox, WHEN F1 resolves the AOE hit, THEN `hit_location == BODY` AND `DamageResult.was_headshot == false`.
+- **AC-HD-01 — Melee swing fires apply_damage exactly once per victim per swing** [sim]: GIVEN a melee swing window opens, WHEN the hitbox overlaps a live stickman's HeadHitbox or BodyHitbox, THEN `apply_damage` is called exactly once for that victim during the swing window with correct `base_damage`, non-zero `knockback`, and `hit_location` per F1.
+- **AC-HD-02 — Projectile impact fires apply_damage and frees node** [sim]: GIVEN a projectile in flight, WHEN its Area2D overlaps any stickman hitbox, THEN `apply_damage` is called exactly once AND the projectile node is `queue_free`d (`is_instance_valid(projectile) == false` next frame); no second `apply_damage` from the freed node.
+- **AC-HD-03 — AOE bomb: damage+knockback on live, direct impulse on dead ONLY** [sim]: GIVEN a bomb detonates with N live and M dead stickmen in radius, WHEN AOE enumeration completes, THEN `apply_damage(target, damage, BODY, knockback)` is called exactly **N** times (live targets only, each with a non-zero knockback argument) AND `stickman.apply_external_impulse` is called exactly **M** times (dead targets only). No live target receives a direct impulse call; no dead target receives `apply_damage`. *(Test guidance: any displacement/velocity assertion after the impulse needs the ≥3-frame settle guard.)*
+- **AC-HD-04 — Head-only overlap → HEAD** [pure logic]: GIVEN a weapon overlaps only HeadHitbox (mock Area2D named `HeadHitbox` fed to `_on_area_entered`), WHEN F1 resolves, THEN `hit_location == HEAD`.
+- **AC-HD-05 — Body-only overlap → BODY** [pure logic]: GIVEN a weapon overlaps only BodyHitbox, WHEN F1 resolves, THEN `hit_location == BODY`.
+- **AC-HD-06 — Simultaneous overlap → HEAD wins** [pure logic]: GIVEN a weapon overlaps BOTH HeadHitbox and BodyHitbox in the same frame for the same target (both signal handlers invoked directly, in both orders — parametric), WHEN F1's deferred buffer resolves, THEN `hit_location == HEAD` regardless of signal-emission order.
+- **AC-HD-07 — AOE always BODY regardless of head overlap** [pure logic]: GIVEN an AOE hit dispatched via `dispatch_hit_aoe` for a stickman whose HeadHitbox is geometrically covered, WHEN F1 resolves the AOE hit, THEN `hit_location == BODY` AND `DamageResult.was_headshot == false`.
 
 ### H2 — Single-Hit-Per-Swing (Logic, BLOCKING)
 
-- **AC-SH-01 — Sustained overlap = 1 damage call**: GIVEN a melee hitbox continuously overlaps a stickman for the full 0.3s window, WHEN the swing closes, THEN `apply_damage` was called exactly once for that stickman.
-- **AC-SH-02 — Two victims, two calls**: GIVEN a swing arc overlaps stickmen A and B simultaneously, WHEN the swing closes, THEN `apply_damage` was called exactly once for A and once for B.
-- **AC-SH-03 — Same victim across two swings = 2 calls**: GIVEN stickman X is hit by swing 1 (closes), then swing 2 begins and overlaps X, WHEN swing 2 closes, THEN `apply_damage` was called exactly twice on X across both swings.
-- **AC-SH-04 — "Already inside on enable" caught**: GIVEN a stickman is already overlapping the weapon hitbox at the moment `monitoring=true` fires (e.g., hit during knockback into the swinger), WHEN swing_start runs `get_overlapping_areas()` poll, THEN the stickman is registered in the buffer and `apply_damage` fires for them within the swing window.
+- **AC-SH-01 — Sustained overlap = 1 damage call** [sim]: GIVEN a melee hitbox continuously overlaps a stickman for the full 0.3s window, WHEN the swing closes, THEN `apply_damage` was called exactly once for that stickman.
+- **AC-SH-02 — Two victims, two calls** [pure logic]: GIVEN a swing arc overlaps stickmen A and B simultaneously (handlers invoked for both, one buffer resolve), WHEN the swing closes, THEN `apply_damage` was called exactly once for A and once for B.
+- **AC-SH-03 — Same victim across two swings = 2 calls** [pure logic]: GIVEN stickman X is hit by swing 1 (closes), then swing 2 begins and overlaps X (full swing lifecycle driven by direct calls), WHEN swing 2 closes, THEN `apply_damage` was called exactly twice on X across both swings.
+- **AC-SH-04 — "Already inside on enable" caught (deferred poll)** [sim]: GIVEN a stickman is already overlapping the weapon hitbox at the moment `monitoring=true` is set (e.g., hit during knockback into the swinger), WHEN one physics frame is simulated after swing_start (letting the deferred `get_overlapping_areas()` poll — or the engine's own `area_entered` re-emission, whichever mechanism implementation verification kept — run), THEN the stickman is registered in the buffer exactly once (dedup holds even if BOTH mechanisms fire) and `apply_damage` fires for them within the swing window.
 
 ### H3 — Reaction Dispatch (Integration, BLOCKING)
 
@@ -747,7 +790,7 @@ Test location: `tests/integration/combat/`
 
 ### H4 — Friend-or-Foe (Integration, BLOCKING)
 
-- **AC-FF-01 — Self-damage from own bomb**: GIVEN player throws bomb that detonates within radius of player's RigidBody2D, WHEN AOE enumerates, THEN player is in result set; `apply_damage(player, ...)` fires AND `player.apply_external_impulse(...)` fires.
+- **AC-FF-01 — Self-damage from own bomb** [sim]: GIVEN player throws bomb that detonates within radius of player's (live) RigidBody2D, WHEN AOE enumerates, THEN player is in result set; `apply_damage(player, damage, BODY, knockback)` fires with non-zero knockback AND NO direct `apply_external_impulse` call targets the live player (dead-only direct-impulse model, Rule 5 / AC-HD-03). If the blast kills the player, the `died` signal fires from the `apply_damage` path.
 - **AC-FF-02 — Bot-bot damage**: GIVEN a bot's bomb detonates near other bots, WHEN AOE enumerates, THEN every live bot in radius receives apply_damage. No team check.
 
 ### H5 — Edge Cases (Logic, BLOCKING)

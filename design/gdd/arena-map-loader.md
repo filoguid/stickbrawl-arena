@@ -1,21 +1,21 @@
 # Arena / Map Loader
 
-> **Status**: In Design
+> **Status**: In Design (revised 2026-07-05 — review blockers resolved, pending re-check)
 > **Author**: Francesco Guidieri + game-designer (orchestrator) + level-designer + technical-artist (specialists TBD per section)
-> **Last Updated**: 2026-05-10
-> **Implements Pillar**: Caos Leggibile (primary), Le Armi Sono il Dramma (supporting), Round Veloci, Decisioni Grosse (supporting)
+> **Last Updated**: 2026-07-05
+> **Implements Pillar**: Le Armi Sono il Dramma (primary), Round Veloci, Decisioni Grosse (primary), Caos Leggibile (supporting), Vittoria Che Si Sente (supporting)
 > **System Layer**: Core Domain
 > **Priority Tier**: MVP
 
 ## Overview
 
-The **Arena / Map Loader** is the system that materializes the playable space at the start of every round — it loads the hand-crafted arena scene (a `TileMapLayer`-based environment with hand-traced rectangular walls, hazard polygons, and chalk-circle weapon-spawn rings per Art Bible Section 3.2), wires it to the Crayon Wobble Shader at the per-`TileMapLayer` material level (`wobble_intensity ≈ 0.6`, see registry), and exposes a fixed set of named **spawn-point markers** that downstream systems (Stickman Spawning, Weapon Spawning, Danger Zone, Bot AI) read to position entities and to compute danger-zone geometry. Mechanically it is a thin layer — for MVP scope (1 hand-crafted map per `design/gdd/game-concept.md`), it loads exactly one Godot `PackedScene` per round and provides a typed query API (`get_stickman_spawn_points()`, `get_weapon_spawn_points()`, `get_arena_bounds()`). But for the player it is the entire stage: every chase, every loot grab, every "I can't believe I won that with a mop" moment happens *inside* the geometry this loader paints onto the page. Without it there is no space; with it, the four pillars (Caos Leggibile, Le Armi Sono il Dramma, Round Veloci, Vittoria Che Si Sente) all have somewhere to play out.
+The **Arena / Map Loader** is the system that materializes the playable space at the start of every round — it loads the hand-crafted arena scene (a `TileMapLayer`-based environment with hand-traced rectangular walls backed by `StaticBody2D` collision, hazard polygons with `Area2D` triggers, and chalk-circle weapon-spawn rings with `Area2D` pickups — per Art Bible Section 3.2 and Rule 10), wires it to the Crayon Wobble Shader at the per-`TileMapLayer` material level (`wobble_intensity ≈ 0.6`, see registry), and exposes a fixed set of named **spawn-point markers** that downstream systems (Stickman Spawning, Weapons, Danger Zone, Bot AI) read to position entities and to compute danger-zone geometry. Mechanically it is a thin layer — for MVP scope (1 hand-crafted map per `design/gdd/game-concept.md`), it loads exactly one Godot `PackedScene` per round and provides a typed query API (`get_stickman_spawn_points()`, `get_weapon_spawn_points()`, `get_arena_bounds()`, `get_round_seed()`). But for the player it is the entire stage: every chase, every loot grab, every "I can't believe I won that with a mop" moment happens *inside* the geometry this loader paints onto the page. Without it there is no space; with it, the four pillars (Caos Leggibile, Le Armi Sono il Dramma, Round Veloci, Vittoria Che Si Sente) all have somewhere to play out.
 
 ## Player Fantasy
 
 ### Player Engagement: Both
 
-The Arena / Map Loader is invisible infrastructure (the player never thinks "the loader did its job") — but the geometry it produces is the most-engaged surface in the game. Across a 5-10 match session, every player's brain is silently building a map: where the chalk-ring in the corner is, which wall has the hidden pit behind it, which route is shortest from the spawn corner to the rare-weapon zone. The loader doesn't ask for engagement; it produces a space that *earns* engagement match after match.
+The Arena / Map Loader is invisible infrastructure (the player never thinks "the loader did its job") — but the geometry it produces is the most-engaged surface in the game. Across a 5-10 match session, every player's brain is silently building a map: where the chalk-ring in the corner is, which corridor pinches closest past the always-visible pit (hazards are never hidden — Rule 5's "never blind" principle — but respecting them is a learned skill), which route is shortest from the spawn corner to the rare-weapon zone. The loader doesn't ask for engagement; it produces a space that *earns* engagement match after match.
 
 ### Anchor Fantasy
 
@@ -56,7 +56,12 @@ The arena scene contains exactly three `TileMapLayer` nodes, in z-order:
 | `TML_Walls` | Hand-traced rectangular walls | Tier 3 | 10 | 0.6 |
 | `TML_Hazards` | Hazard rims (pit borders, spike-zone overlays) | Tier 3 | 20 | 0.6 |
 
-Chalk rings, scuff marks, and individual hazard polygons are NOT on a `TileMapLayer` — they are loose `Polygon2D` / `Sprite2D` nodes positioned relative to spawn-point markers (Tier 4, z-index 5, low opacity). Tile-grid alignment would compromise spawn-point precision.
+Chalk rings, scuff marks, and individual hazard polygons are NOT on a `TileMapLayer` — they are loose nodes positioned relative to spawn-point markers (tile-grid alignment would compromise spawn-point precision). Their visual tiers differ by element:
+
+- **Chalk rings + scuff marks**: `Line2D` outlines (see Visual/Audio Requirements) — Tier 4, z-index 5, low visual weight.
+- **Individual hazard polygons** (pit pentagons, spike triangles): `Polygon2D` nodes — **Tier 3, z-index 20, full legibility**, matching the `TML_Hazards` row in the table above. Hazards are never visually quiet: Pillar 1 (Caos Leggibile) requires hazards to read instantly under chaos.
+
+These visual nodes are strictly separate from the collision nodes defined in Rule 10 — a hazard's `Polygon2D` draws it; its `Area2D` (Rule 10) detects it.
 
 **Rule 3 — Spawn-Point Taxonomy (typed Marker2D set)**
 
@@ -64,20 +69,22 @@ The loader exposes a fixed set of named `Marker2D` nodes via a typed query API. 
 
 | Marker group | Count | Purpose | Owner |
 |---|---|---|---|
-| `StickmanSpawn_A`…`StickmanSpawn_F` | 6 | Pool of stickman start positions; loader picks 4 per round via deterministic shuffle seeded by round index | Stickman Spawning |
-| `WeaponSpawn_01`…`WeaponSpawn_06` | 6 | Pool of chalk-ring weapon spawn locations; loader activates 4 per round (random-seeded) | Weapon Spawning |
-| `ArenaCenter` | 1 | Single point used as the seed for Danger Zone shrink geometry | Danger Zone |
-| `SafeCorridorHint_N`/`E`/`S`/`W` | 4 | Cardinal direction vectors inward from each wall, exposed as Bot AI traversal cost hints | Bot AI |
+| `StickmanSpawn_A`…`StickmanSpawn_F` | 6 | Pool of stickman start positions; loader picks 4 per round via the F1 rotation pattern (pure modular arithmetic on the round index — no RNG involved) | Stickman Spawning |
+| `WeaponSpawn_01`…`WeaponSpawn_06` | 6 | Pool of chalk-ring weapon spawn locations; loader activates 4 per round via F2 rejection sampling, RNG seeded by **Formula F4** (`arena_rng_seed(round_n, match_id) = match_id * 31 + round_n + SEED_BIAS`) — never by round index alone | Weapons |
+| `ArenaCenter` | 1 | Single point used as the seed for Danger Zone shrink geometry; MUST equal `get_arena_bounds().get_center()` (Rule 6) | Danger Zone |
+| `SafeCorridorHint_N`/`E`/`S`/`W` | 4 | **Normalized direction vectors** (unit length), each pointing inward from its wall toward the playable area; exposed as Bot AI traversal cost hints | Bot AI |
 
 Each `StickmanSpawn` marker carries a `facing_direction: Vector2` metadata field so a stickman never spawns with their back to the arena centre.
+
+**Authoring requirement — subset variety (canonical arena)**: the 6 `WeaponSpawn_*` markers of the canonical `Arena.tscn` MUST be placed such that **at least 8 of the C(6,4) = 15 possible 4-subsets** satisfy Formula F2 (all pairwise distances > `D_min`). This floor (`ARENA_MIN_VALID_SUBSETS = 8`) guarantees per-round subset variety (see AC-H7.1), not mere feasibility. It is enforced by the runtime authoring validation in `Arena.tscn._ready()` (see Formula F2, Authoring guarantee): fewer than 8 valid subsets refuses the `Loaded` state.
 
 **Rule 4 — Per-Round Spawn Selection (deterministic + seeded)**
 
 At each round start, the loader:
-1. Reads the round index from the Round State Machine.
-2. Seeds an RNG with the round index (deterministic per round, varies across rounds).
+1. Reads `round_n` (round index) and `match_id` from the Round State Machine (which sources `match_id` from Save/Load).
+2. Seeds an RNG with **Formula F4**: `arena_rng_seed(round_n, match_id) = (match_id * 31 + round_n) + SEED_BIAS`. The seed is never derived from the round index alone — Weapons' rarity roll (weapons.md Formula W-F7) consumes this exact seed via `get_round_seed()`, so replay determinism depends on the full F4 derivation.
 3. Selects 4 of the 6 `StickmanSpawn` markers via a rotating pattern (round 1 = A,B,C,D; round 2 = C,D,E,F; round 3 = E,F,A,B) so a player who won from a top-left spawn does not win from the same corner twice.
-4. Selects 4 of the 6 `WeaponSpawn` markers via rejection-sampling shuffle (Formula F2): **no two active rings within 200 px of each other in the same round.** This guarantees weapon dispersal. Inactive rings render as faint chalk scuffs, not full chalk rings, so the player learns "this corner *can* hold loot" without seeing it activate every round. The arena scene's `_ready()` runs an authoring-time validation that at least one valid 4-subset exists; if validation fails, the loader logs an error and the level designer must adjust ring positions.
+4. Selects 4 of the 6 `WeaponSpawn` markers via rejection-sampling shuffle (Formula F2): **no two active rings within 200 px of each other in the same round.** This guarantees weapon dispersal. Inactive rings render as faint chalk scuffs, not full chalk rings, so the player learns "this corner *can* hold loot" without seeing it activate every round. The arena scene's `_ready()` runs an authoring-time validation that at least `ARENA_MIN_VALID_SUBSETS = 8` valid 4-subsets exist (Rule 3 authoring requirement); if validation fails, the loader logs an error and the level designer must adjust ring positions.
 
 **Rule 5 — Hazard Layout (MVP arena)**
 
@@ -89,11 +96,15 @@ Exactly **2 pits + 2 spike clusters**. Placement constraints:
 
 Hazards use the Art Bible 3.2 visual vocabulary: pits = rough pentagon with dashed inner stroke, spike clusters = group of acute triangles (the only acute triangles in the entire game per shape-grammar reservation).
 
+Hazard collision detection (node type, layer/mask, signal contract) is specified in **Rule 10** — the placement constraints above are purely spatial.
+
 **Rule 6 — Spatial Footprint**
 
-Arena outer footprint: **1280 × 720 px** at the game's 1× reference resolution (matches default browser viewport). Usable play area after wall inset: ~1100 × 580 px (90 px inset per side).
+Arena outer footprint: **1280 × 720 px** at the game's 1× reference resolution (matches default browser viewport). Usable play area after wall inset: ~1100 × 580 px (90 px inset per side horizontally, 70 px per side vertically: 1280 − 2×90 = 1100; 720 − 2×70 = 580).
 
-Justification: 4 stickmen at ~60 px ragdoll width on a 1280×720 page = ~10–15 body-lengths of diagonal traversal. A full sprint corner-to-corner takes ~3–4 s, so in a 10-second decision window the player can cross the arena ~2× — keeping pace with Pillar 3.
+**Coordinate frame (pinned — Danger Zone consumes this)**: `get_arena_bounds()` returns `Rect2(position = (0, 0), size = (1280, 720))` — origin at the **top-left** of the footprint. The `ArenaCenter` marker MUST sit at `bounds.get_center()` = (640, 360); `get_arena_center() == get_arena_bounds().get_center()` is an API invariant (asserted at load).
+
+Justification: the usable diagonal is sqrt(1100² + 580²) ≈ 1244 px ≈ **~21 body-lengths** at the 60 px ragdoll body width. A full sprint corner-to-corner takes ~3–4 s, so in a 10-second decision window the player can cross the arena ~2× — keeping pace with Pillar 3.
 
 **Rule 7 — Topology**
 
@@ -122,6 +133,22 @@ Tile atlases used by `TML_Floor`, `TML_Walls`, `TML_Hazards` must satisfy:
 - **Format: PNG with alpha; import settings `Repeat: Disabled`, `Filter: Linear`, `Mipmaps: Off`.** Mipmaps must be off — they produce seam artifacts at non-integer scale and waste memory.
 - **4 px transparent border on the outer edge of the atlas sheet** (per shader GDD).
 
+**Rule 10 — Collision Bodies & Layers (implements Movement Rule 9)**
+
+The authoritative layer/mask table is **Movement GDD Rule 9 (Locked)** — the four layers `WORLD(1)`, `STICKMAN(2)`, `HAZARD_TRIGGER(3)`, `WEAPON_PICKUP(4)` are Movement-owned and locked; this rule implements the Arena side of that contract. All collision nodes below are children of the arena scene (`Arena.tscn`) and are **strictly separate from the visual nodes** — Rule 2's `TileMapLayer`s and loose `Line2D`/`Polygon2D` decorations carry no collision; the physics nodes below render nothing.
+
+| Element | Physics node | `collision_layer` | `collision_mask` | `monitoring` | Owner node (in `Arena.tscn`) |
+|---|---|---|---|---|---|
+| Walls | `StaticBody2D` + `RectangleShape2D` segments | `WORLD` (1) | 0 (none) | n/a | `Walls/WallBody_*` — one `StaticBody2D` per wall segment |
+| Pit hazards (×2) | `Area2D` + `CollisionPolygon2D` | `HAZARD_TRIGGER` (3) | `STICKMAN` (2) | `true` | `Hazards/Pit_*` |
+| Spike clusters (×2) | `Area2D` + `CollisionPolygon2D` | `HAZARD_TRIGGER` (3) | `STICKMAN` (2) | `true` | `Hazards/Spikes_*` |
+| Weapon rings (×6) | `Area2D` + `CircleShape2D` | `WEAPON_PICKUP` (4) | `STICKMAN` (2) | `true` (active rings) | `WeaponSpawn_*/PickupArea` — child of each ring marker |
+
+- **Walls are explicit `StaticBody2D` segments, NOT TileSet physics layers.** Decision (MVP): hand-placed `RectangleShape2D` segments are transparent in the scene tree, hand-placeable by the level designer, and trivially verifiable in tests; TileSet physics layers hide collision inside atlas metadata. `collision_mask = 0` — walls detect nothing; stickmen detect walls (Movement Rule 9: stickman mask = WORLD(1) + STICKMAN(2)).
+- **Hazard `Area2D`s monitor, never block**: each emits `body_entered(body)` / `body_exited(body)` for stickman bodies; the **Hazard / Danger Zone system** is the consumer of these signals (the loader wires nothing — the `Area2D` nodes live in the scene; downstream systems connect after `arena_loaded`). A stickman passes through a hazard area physically unimpeded.
+- **Weapon-ring `Area2D`s** implement the pickup contract Weapons expects (weapons.md Rule 2: "a stickman walks into a chalk-ring `Area2D`"): one `Area2D` per `WeaponSpawn_*` marker, all 6 present in the scene. The loader sets `monitoring = true` on the 4 active rings and `monitoring = false` on the 2 inactive rings immediately after spawn selection (Rule 4), so inactive scuffs never fire pickup signals.
+- **Layer validation at load**: `Arena.tscn._ready()` asserts every collision node carries exactly the layer/mask assignments above; any mismatch is an authoring error → `arena_load_failed`.
+
 ### States and Transitions
 
 The Arena / Map Loader has a small, explicit state machine:
@@ -137,6 +164,8 @@ Transitions are linear: `Idle → Loading → Loaded → Unloading → Idle`. No
 
 A best-of-3 match performs Loading → Loaded → Unloading three times (once per round). Even though the scene is the same `Arena.tscn`, the loader re-instantiates it each round so the round-seeded spawn selection (Rule 4) re-runs and the wobble shader's `wobble_phase` is re-randomized — keeping the visual personality fresh.
 
+**Loading strategy (MVP)**: synchronous `load()` + `instantiate()`. This is acceptable against the < 100 ms load AC (AC-H5.2) because the `PackedScene` resource enters Godot's resource cache on the first `request_load` of the match (RSM `MATCH_SETUP`); rounds 2–3 re-instantiate from the cached resource, paying only instantiation cost. `load_threaded_request` is explicitly NOT needed for the MVP single-arena scope.
+
 ### Interactions with Other Systems
 
 | Other System | Direction | Interface | Notes |
@@ -144,15 +173,15 @@ A best-of-3 match performs Loading → Loaded → Unloading three times (once pe
 | **Crayon Wobble Shader** (upstream, hard) | Loader reads | Three `TileMapLayer.material` properties assigned via `WobbleArena.apply_to_layer()`; chalk rings and hazard polygons assigned via `WobbleSprite.apply_to()` | Loader is the system that wires the shader to environment geometry. If the shader resource is renamed/moved, the loader breaks. |
 | **Round State Machine** (downstream, hard) | Loader emits | `request_load(arena_id)` and `request_unload()` are RSM-issued; `arena_loaded` and `arena_unloaded` signals are loader-issued | RSM owns the round lifecycle; loader is a service it calls. |
 | **Stickman Spawning** (downstream, hard) | Loader exposes | `get_stickman_spawn_points() -> Array[Marker2D]` returns the 4 active markers for the current round | Stickman Spawning reads `facing_direction` metadata on each marker. |
-| **Weapon Spawning** (downstream, hard) | Loader exposes | `get_weapon_spawn_points() -> Array[Marker2D]` returns the 4 active chalk-ring positions | Inactive rings (the 2 that did not roll this round) render as faint scuffs in the arena scene; the loader does not expose them via this API. |
-| **Danger Zone** (downstream, hard) | Loader exposes | `get_arena_center() -> Vector2` and `get_arena_bounds() -> Rect2` | Danger Zone uses the centre as the shrink-toward point and the bounds to clamp its starting boundary. |
+| **Weapons** (downstream, hard — weapons.md, includes weapon spawning) | Loader exposes | `get_weapon_spawn_points() -> Array[Marker2D]` (4 active rings); `get_round_seed(round_n: int) -> int` (F4 seed, consumed by rarity roll W-F7); ring `Area2D` `body_entered` pickup signals (Rule 10); `get_arena_bounds()` (projectile despawn) | Inactive rings (the 2 that did not roll this round) render as faint scuffs and have `monitoring` disabled; not exposed via the API. |
+| **Danger Zone** (downstream, hard) | Loader exposes | `get_arena_center() -> Vector2` and `get_arena_bounds() -> Rect2`; hazard `Area2D` `body_entered`/`body_exited` signals (Rule 10) | Danger Zone uses the centre as the shrink-toward point and the bounds to clamp its starting boundary. Bounds contract: origin (0,0), `center == bounds.get_center()` (Rule 6). The Hazard/Danger Zone system is the consumer of hazard trigger signals. |
 | **Bot AI** (downstream, soft) | Loader exposes | `get_safe_corridor_hints() -> Array[Vector2]` returns the 4 cardinal hint vectors | Soft because Bot AI works without these (just less efficient pathing). |
 | **HUD** (downstream, none) | — | No interface | HUD is on a `CanvasLayer` above the world; arena loader never touches HUD. |
 | **VFX / Particles** (orthogonal) | — | No interface | Particles do not inherit the wobble shader (per shader GDD); arena loader does not interact with VFX. |
 
 ## Formulas
 
-The Arena / Map Loader's mathematical content is selection logic and geometric validation. Five formulas are defined.
+The Arena / Map Loader's mathematical content is selection logic and geometric validation. Four formulas are defined.
 
 ### Formula F1 — Stickman Spawn Rotation by Round Index
 
@@ -211,9 +240,9 @@ D_min = 200  [px]
 1. Shuffle indices 0..5 with the round-seeded RNG (Formula F4).
 2. Iterate the shuffled order; accept a ring only if it is eligible against every already-accepted ring (Formula F2 evaluated pairwise).
 3. Continue until 4 rings are accepted or the iteration exhausts (only 6 candidates).
-4. If fewer than 4 are accepted, retry the shuffle. Cap retries at **100 attempts**. On retry exhaustion, fall back to the maximum-pairwise-distance subset of 4 (deterministic by sorting all pairs by distance and greedy-selecting non-conflicting ones) and emit a warning to the Godot output log.
+4. If fewer than 4 are accepted, retry the shuffle. Cap retries at **100 attempts** (`f2_retry_cap`). On retry exhaustion, run the **deterministic fallback**: enumerate all C(6,4) = 15 possible 4-subsets, compute each subset's minimum pairwise distance, and select the subset that **maximizes that minimum** (max–min). Tie-break: among tied subsets, pick the one with the lexicographically lowest sorted marker indices (e.g., {0,1,2,4} beats {0,1,3,5}). The fallback always emits a warning to the Godot output log noting retry exhaustion; **additionally**, if the chosen subset's minimum pairwise distance is ≤ `D_min` (i.e., the fallback returned an F2-violating subset), it emits `push_warning` naming the subset and the violating distance — downstream consumers (Weapons) still receive 4 rings, but the round is flagged as dispersal-degraded.
 
-**Authoring guarantee** (enforced in `Arena.tscn._ready()`): a runtime assertion verifies that at least one valid 4-subset exists at scene load. If not, the loader emits an error log and refuses to enter `Loaded` state. The level designer must place the 6 rings such that some valid 4-subset is geometrically possible.
+**Authoring guarantee** (enforced in `Arena.tscn._ready()`): a runtime assertion enumerates the 15 possible 4-subsets and verifies that **at least `ARENA_MIN_VALID_SUBSETS = 8`** satisfy F2 (Rule 3 authoring requirement). If fewer, the loader emits an error log and refuses to enter `Loaded` state. The floor of 8 guarantees per-round subset variety (AC-H7.1), not mere feasibility; the level designer must place the 6 rings accordingly.
 
 **Zero-distance assertion**: `Arena.tscn._ready()` also asserts that all pairwise distances between the 6 ring markers are `> 0` (no two rings authored at identical pixel positions). Violations are scene authoring errors and must fail the load.
 
@@ -279,13 +308,15 @@ SEED_BIAS = 12345  [arbitrary non-zero constant]
 
 All distinct. None are zero.
 
+**Public exposure**: the loader exposes F4 via **`get_round_seed(round_n: int) -> int`** — Weapons calls this to seed its W-F7 rarity roll (weapons.md), guaranteeing that Arena's ring selection and Weapons' rarity assignment derive from the same deterministic seed. `match_id` is the value the RSM provided at `request_load` time; before any load request (no `match_id` known), the method returns `0` with a warning (see Edge Cases).
+
 ## Edge Cases
 
 ### State machine misuse
 
 - **If `request_load(arena_id)` is called while the loader is in `Loading` or `Loaded`**: the call is rejected (returns false / no-op) and an error is logged. The Round State Machine must call `request_unload()` first. The loader does NOT silently re-load — that would risk leaking the previous arena instance.
 - **If `request_unload()` is called while in `Idle`**: the call is a no-op (no error). Useful for defensive Round State Machine cleanup.
-- **If a downstream system calls a query API (`get_stickman_spawn_points()`, `get_weapon_spawn_points()`, `get_arena_center()`, `get_arena_bounds()`, `get_safe_corridor_hints()`) while the loader is in `Idle`, `Loading`, or `Unloading`**: the API returns an empty array / `Vector2.ZERO` / `Rect2()` and emits a warning log. Downstream systems must subscribe to `arena_loaded` before querying. The Round State Machine guarantees this ordering by emitting its own state-change signals after the loader's `arena_loaded`.
+- **If a downstream system calls a query API (`get_stickman_spawn_points()`, `get_weapon_spawn_points()`, `get_arena_center()`, `get_arena_bounds()`, `get_safe_corridor_hints()`, `get_round_seed()`) while the loader is in `Idle`, `Loading`, or `Unloading`**: the API returns an empty array / `Vector2.ZERO` / `Rect2()` / `0` (for `get_round_seed`, when no `match_id` has ever been provided) and emits a warning log. Downstream systems must subscribe to `arena_loaded` before querying. The Round State Machine guarantees this ordering by emitting its own state-change signals after the loader's `arena_loaded`.
 
 ### Missing or corrupt resources
 
@@ -301,7 +332,7 @@ All distinct. None are zero.
 ### Spawn / weapon ring authoring violations
 
 - **If two `WeaponSpawn` markers are authored at identical positions** (Vector2 distance = 0): the zero-distance assertion in `Arena.tscn._ready()` fires; the loader refuses to enter `Loaded` state. Authoring error; must be fixed before runtime.
-- **If the 6 weapon ring positions cluster such that no valid 4-subset satisfies F2's `D_min = 200 px`**: the runtime authoring guarantee assertion fires (per Section D); the loader logs an error and refuses to enter `Loaded` state.
+- **If the 6 weapon ring positions cluster such that fewer than `ARENA_MIN_VALID_SUBSETS = 8` valid 4-subsets satisfy F2's `D_min = 200 px`**: the runtime authoring guarantee assertion fires (per Formula F2's Authoring guarantee); the loader logs an error and refuses to enter `Loaded` state.
 - **If a `StickmanSpawn` marker's `facing_direction` metadata is missing or `Vector2.ZERO`**: the loader logs a warning and assigns a fallback facing direction toward `ArenaCenter`. The match still proceeds, but the player may spawn facing a wall. Detection: warning log; ideally fixed in scene authoring.
 
 ### Round / match index edge cases
@@ -341,8 +372,8 @@ All distinct. None are zero.
 | System | Hard / Soft | Interface | Notes |
 |---|---|---|---|
 | **Stickman Spawning** | Hard | Calls `get_stickman_spawn_points() -> Array[Marker2D]` after `arena_loaded` signal. Reads `facing_direction` metadata on each marker. | Must subscribe to `arena_loaded` before querying. |
-| **Weapon Spawning** | Hard | Calls `get_weapon_spawn_points() -> Array[Marker2D]` for the 4 active rings of the current round. Inactive rings (the 2 not rolled) are not exposed via this API. | Adjacency constraint (F2) is owned by the loader, not by Weapon Spawning — Weapon Spawning just consumes the rolled list. |
-| **Danger Zone** | Hard | Calls `get_arena_center() -> Vector2` (shrink-toward point) and `get_arena_bounds() -> Rect2` (clamp the starting boundary). | Danger Zone GDD (not yet written) will define the shrink curve from these inputs. |
+| **Weapons** (weapons.md — includes weapon spawning) | Hard | Calls `get_weapon_spawn_points() -> Array[Marker2D]` (4 active rings); calls `get_round_seed(round_n: int) -> int` (F4 seed consumed by rarity formula W-F7); consumes ring `Area2D` `body_entered` pickup signals (Rule 10); reads `get_arena_bounds()` for projectile despawn. Inactive rings (the 2 not rolled) are not exposed and have `monitoring` disabled. | Adjacency constraint (F2) is owned by the loader — Weapons consumes the rolled list. Rarity-weighted assignment is Weapons-owned (W-F7). Verified bidirectional: weapons.md lists Arena as Hard upstream. |
+| **Danger Zone** | Hard | Calls `get_arena_center() -> Vector2` (shrink-toward point) and `get_arena_bounds() -> Rect2` (clamp the starting boundary); the Hazard/Danger Zone system consumes hazard `Area2D` `body_entered`/`body_exited` signals (Rule 10). | Danger Zone GDD (not yet written) will define the shrink curve from these inputs. Bounds contract pinned in Rule 6: origin (0,0), `center == bounds.get_center()`. |
 | **Bot AI** | Soft | Calls `get_safe_corridor_hints() -> Array[Vector2]` for traversal cost weighting. | Soft because Bot AI works without these (less efficient pathing). |
 | **HUD** | None | No interface. | HUD is on a `CanvasLayer` above the world; loader never touches HUD. |
 | **VFX / Particles** | Negative (orthogonal) | No interface. | Particles do NOT inherit the wobble shader (per shader GDD); the loader does not interact with VFX. |
@@ -351,21 +382,22 @@ All distinct. None are zero.
 ### Shared Resources
 
 - **`WobbleArena.apply_to_layer(layer: TileMapLayer, intensity: float)`** — helper introduced by this GDD. Location TBD in architecture phase. Mirrors `WobbleSprite.apply_to(node)` (per shader GDD) but for `TileMapLayer` nodes. Must duplicate the shared `ShaderMaterial`, set per-layer `wobble_phase = randf_range(0.0, TAU)`, and set `wobble_intensity` to the passed value. **Owned by**: this GDD.
-- **`Arena.tscn`** — the canonical MVP arena scene file. Path TBD in architecture phase (likely `res://assets/arenas/arena_01/Arena.tscn`). Must contain the three `TileMapLayer` nodes, six `StickmanSpawn_*` markers, six `WeaponSpawn_*` markers, the `ArenaCenter` marker, the four `SafeCorridorHint_*` vectors, and any hand-placed hazard `Area2D` + chalk-ring `Polygon2D` decorations. **Owned by**: this GDD.
+- **`Arena.tscn`** — the canonical MVP arena scene file. Path TBD in architecture phase (likely `res://assets/arenas/arena_01/Arena.tscn`). Must contain: the three `TileMapLayer` nodes; the wall `StaticBody2D` + `RectangleShape2D` segments on `WORLD(1)`, mask 0 (Rule 10); six `StickmanSpawn_*` markers; six `WeaponSpawn_*` markers, each with a `PickupArea` `Area2D` on `WEAPON_PICKUP(4)`, mask `STICKMAN(2)` (Rule 10); the `ArenaCenter` marker at `bounds.get_center()` (Rule 6); the four `SafeCorridorHint_*` normalized direction vectors (Rule 3); the four hazard `Area2D` nodes on `HAZARD_TRIGGER(3)`, mask `STICKMAN(2)` (Rule 10); and the hand-placed hazard `Polygon2D` + chalk-ring `Line2D` visual decorations (Rule 2, Visual/Audio Requirements). **Owned by**: this GDD.
 
 ### Bidirectional Consistency Note
 
-When the following GDDs are authored, they must mention this system in their dependencies:
-- **Crayon Wobble Shader** ✓ already lists Arena / Map Loader as a hard dependent.
-- **Round State Machine** (not yet authored): must list Arena / Map Loader as a hard dependent (RSM is the caller of `request_load` / `request_unload`).
+Status of the bidirectional rule against currently-authored GDDs (verified 2026-07-05):
+- **Crayon Wobble Shader** ✓ lists Arena / Map Loader as a hard dependent.
+- **Round State Machine** ✓ authored and conforms: lists Arena as hard bidirectional (calls `request_load`/`request_unload` in `MATCH_SETUP`/`POST_ROUND`; listens for `arena_loaded`/`arena_unloaded`/`arena_load_failed`; provides `round_index` + `match_id` for F1/F4).
+- **Weapons** ✓ authored and conforms: weapons.md lists Arena as Hard upstream (`get_weapon_spawn_points()`, F4 seed for W-F7, `get_arena_bounds()`); this doc lists Weapons as Hard downstream (table above).
+- **Movement** ✓ owns the Locked collision-layer table (Movement Rule 9) that this doc's Rule 10 implements.
 - **Stickman Spawning** (not yet authored): must list Arena / Map Loader as a hard dependent (consumer of `get_stickman_spawn_points`).
-- **Weapon Spawning** (not yet authored): must list Arena / Map Loader as a hard dependent.
-- **Danger Zone** (not yet authored): must list Arena / Map Loader as a hard dependent.
+- **Danger Zone** (not yet authored): must list Arena / Map Loader as a hard dependent (bounds/center + hazard `Area2D` signals per Rule 10).
 - **Bot AI** (not yet authored): must list Arena / Map Loader as a soft dependent (uses corridor hints if available).
 
 The systems-index already lists Arena / Map Loader as a dependency for downstream systems #11, #14, #15, #16. ✓
 
-**Action**: this GDD requires no immediate update to the shader GDD (already correct) or to systems-index (already correct). Future GDDs (RSM, Stickman Spawning, etc.) must respect the bidirectional rule when authored.
+**Action**: no updates required to the shader, Weapons, RSM, or Movement GDDs (verified above) or to systems-index. Future GDDs (Stickman Spawning, Danger Zone, Bot AI) must respect the bidirectional rule when authored.
 
 ## Tuning Knobs
 
@@ -373,7 +405,7 @@ All knobs are exposed as exported constants in the loader's GDScript code (`@exp
 
 | Knob | Type | Default | Safe Range | What changes if too low | What changes if too high |
 |---|---|---|---|---|---|
-| `D_min` (Formula F2 adjacency cutoff) | float (px) | 200 | 150–250 | <150 px: rings can be visually clustered, weapons lose dispersal pillar value (Pillar 2 weakens) | >250 px: F2 may have no valid 4-subset on the current arena footprint, falling back to greedy and emitting warnings every round |
+| `D_min` (Formula F2 adjacency cutoff) | float (px) | 200 | 150–250 | <150 px: rings can be visually clustered, weapons lose dispersal pillar value (Pillar 2 weakens) | >250 px: valid 4-subsets drop below the `ARENA_MIN_VALID_SUBSETS = 8` floor on the current footprint — the authoring guarantee refuses load; near the floor, the max–min enumeration fallback (F2 step 4) triggers and warns every round |
 | `R_excl` (Formula F3 hazard exclusion radius) | float (px) | 180 | 120–240 | <120 px (= 2 body-widths): risk of spawn-deaths if a stickman drifts immediately into a hazard | >240 px: usable hazard placement area shrinks to near-zero on the 1100×580 play area; level-design freedom collapses |
 | `SEED_BIAS` (Formula F4 zero-guard constant) | int | 12345 | any positive non-zero int | 0: F4 degenerate at (round=0, match=0); some Godot RNG behaviours may invoke OS entropy on seed=0 | very large: harmless — int64 has headroom |
 | `f2_retry_cap` (Formula F2 rejection-sampling retry limit) | int | 100 | 20–500 | <20: rejection sampling may give up before exploring valid permutations; fallback path triggers more often than necessary | >500: in pathological scenes (clustered rings) the loader stalls visibly during load |
@@ -393,10 +425,12 @@ The following values are intentionally NOT tuning knobs because they shape the s
 | F1 rotation step | 2 | Coupled to pool size 6 — yields cycle length 3 = best-of-3 match. Other steps (1, 3) break the per-round-distinct property. |
 | Arena footprint | 1280 × 720 px | Calibrated to the 60 px ragdoll body width and 2-3 min round length. Changes ripple to camera, danger zone, AI traversal estimates. |
 | TileMapLayer count | 3 (Floor / Walls / Hazards) | Calibrated to Art Bible tier hierarchy and draw-call budget. |
+| Min valid weapon-ring 4-subsets (`ARENA_MIN_VALID_SUBSETS`) | 8 (of 15) | Guarantees per-round subset variety (Rule 3 authoring requirement, AC-H7.1) — mere feasibility (≥1) would let consecutive rounds repeat identical ring sets. Registry candidate: `arena_min_valid_subsets`. |
+| Collision layer/mask assignments (Rule 10) | Per Movement Rule 9 | Movement-owned and Locked — Arena implements, never redefines. Changing requires a Movement GDD revision. |
 
 ### Knob Interactions
 
-- `D_min` and the locked weapon-ring pool size (6) jointly determine whether F2 can find a valid 4-subset. On a 1100×580 area, lowering D_min loosens the constraint (more valid arrangements); raising it tightens. **Authoring rule**: every `Arena.tscn` must include a runtime self-test that verifies at least one valid 4-subset exists at the current `D_min` (per Section D's authoring guarantee).
+- `D_min` and the locked weapon-ring pool size (6) jointly determine whether F2 can find a valid 4-subset. On a 1100×580 area, lowering D_min loosens the constraint (more valid arrangements); raising it tightens. **Authoring rule**: every `Arena.tscn` must include a runtime self-test that verifies at least `ARENA_MIN_VALID_SUBSETS = 8` valid 4-subsets exist at the current `D_min` (per Formula F2's authoring guarantee).
 - `R_excl` interacts with the locked spawn pool size (6) and arena footprint (1280×720). Increasing `R_excl` shrinks usable hazard area faster than linearly because spawn-exclusion circles overlap. The 638,000 px² of usable area minus the 611,000 px² worst-case exclusion is the headroom — the level designer must check that hazard placement remains possible before tuning `R_excl` up.
 - `SEED_BIAS` and `f2_retry_cap` are independent — changing one does not affect the other.
 
@@ -504,10 +538,10 @@ The Arena / Map Loader is in-world infrastructure — it never touches a `Contro
 
 ### H5 — Performance
 
-- **AC-H5.1**: GIVEN the loader is in `Loaded` with `Arena.tscn` instantiated and shader active, no stickmen or weapons present, WHEN `Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME` is sampled for one frame, THEN the count is ≤ 18.
+- **AC-H5.1 (ADVISORY — manual/windowed smoke, NOT headless CI)**: GIVEN the loader is in `Loaded` with `Arena.tscn` instantiated and shader active, no stickmen or weapons present, in a WINDOWED (non-headless) run, WHEN `Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)` is sampled for one frame, THEN the count is ≤ 18. (The draw-call monitor reports nothing meaningful headless — this criterion runs in the windowed smoke, evidence in `production/qa/smoke-[date].md`.)
 - **AC-H5.2 (automated, headless)**: GIVEN a headless test that calls `request_load()` and waits for `arena_loaded`, WHEN the wall-clock duration from request to signal is measured, THEN it does not exceed 100 ms.
 - **AC-H5.3 (manual smoke, browser)**: GIVEN the game running in Chrome or Firefox on integrated-GPU mid-range hardware (e.g., Intel Iris Xe), WHEN the arena is observed for 60 seconds with no other systems active, THEN sustained frame time does not exceed 16.7 ms (60 fps floor); spikes above 16.7 ms occur ≤ 3 times/second on average. *Tooling: Godot Debugger > Monitors panel + browser-side SpectorJS.*
-- **AC-H5.4**: GIVEN a test that completes 3 sequential Idle → Loaded → Idle cycles within a single match, WHEN `Performance.STATIC_MEMORY_USAGE_MAX` is sampled after each full cycle, THEN the peak after cycle 3 does not exceed the peak after cycle 1 by more than 512 KB.
+- **AC-H5.4**: GIVEN a test that completes 3 sequential Idle → Loaded → Idle cycles within a single match, WHEN `Performance.get_monitor(Performance.MEMORY_STATIC_MAX)` is sampled after each full cycle, THEN the peak after cycle 3 does not exceed the peak after cycle 1 by more than 512 KB.
 - **AC-H5.5**: GIVEN the three tile atlases used by `TML_Floor`, `TML_Walls`, `TML_Hazards`, WHEN each atlas image is measured (automated import metadata check OR manual inspection), THEN each is ≤ 2048×2048 px AND has ≥ 2 px inter-tile padding AND has a 4 px transparent outer border.
 
 ### H6 — Cross-System Integration
@@ -562,5 +596,5 @@ These questions cannot be answered at the design level — they require validati
 | OQ-2 | How do we author the broken-arena test fixtures required by AC-H4? Two options: (a) level-designer hand-authors `tests/fixtures/arena/Arena_*.tscn` variants, or (b) programmer exposes a test-only load path that accepts an injected `PackedScene` so each test can construct its broken case in code. | gameplay-programmer + qa-lead | Decide before sprint start; whichever is chosen becomes a story prerequisite. | Sprint 1 planning |
 | OQ-3 | Does Godot's `posmod()` behave identically across all platforms (especially Web HTML5 export under WebGL 2)? F1 relies on it for spawn rotation. | gameplay-programmer | Smoke-test on Chrome and Firefox with `round_n` = 0..10 and verify rotation pattern. Should be deterministic — `posmod` is GDScript stdlib, but verify HTML5 export hasn't introduced quirks. | Sprint 1 implementation |
 | OQ-4 | Are 1280×720 and 200 px / 180 px / 6-pool numbers actually right at playtest? They are level-designer + systems-designer validated *on paper*; only playtest will confirm round pacing and weapon dispersal feel. | game-designer + playtests | First playtest session week 3-4 of MVP; observe match pacing, time-to-traverse, weapon-grab cadence. | Week 3-4 of MVP |
-| OQ-5 | Does Godot 4.6's Jolt-default physics produce identical `Area2D` enter/exit signal timing for hazard detection compared to GodotPhysics? Flagged by technical-artist as a potential regression source. | gameplay-programmer | Build a minimal scene with a fast-moving `RigidBody2D` traversing an `Area2D`; compare signal counts under Jolt vs. legacy. If divergent, document a workaround in the architecture phase. | Sprint 1 implementation |
+| OQ-5 | ~~Jolt vs GodotPhysics `Area2D` signal timing?~~ **RESOLVED 2026-07-05 (review): false premise.** Godot 4.6's Jolt-by-default applies to **3D only** — this project's 2D physics is GodotPhysics2D regardless (see `docs/engine-reference/godot/VERSION.md` + ADR-0001 Engine Compatibility). No Jolt comparison is needed. Residual (narrower): fast-moving bodies can tunnel any Area2D — covered by the standard CCD consideration in Combat's projectile rules, not an Arena question. | — | Closed — no action. | Resolved |
 | OQ-6 | Should the inactive-ring scuff opacity (`modulate.a = 0.25`) and effective stroke (0.8 px) be tuned during the first playtest, or are these defensible defaults? | art-director + playtests | Ship default; surface in the first playtest report whether players notice or are confused. | Week 3 of MVP |

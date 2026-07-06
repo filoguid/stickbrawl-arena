@@ -4,6 +4,33 @@ Revision history for `design/gdd/round-state-machine.md`. Newest entry first.
 
 ---
 
+## Revision — 2026-07-05 — All findings resolved (pending re-check)
+
+Resolves the 2026-07-05 review (4 blocking + 6 recommended + nice-to-haves). Applied by a
+revision subagent + central completion (agent interrupted by session limit before reporting).
+
+1. **Arena reload lifecycle unified** (Transition-Table ordering wins): POST_ROUND exit =
+   unload → await arena_unloaded → increment → request_load; ROUND_INTRO entry awaits
+   `arena_loaded` BEFORE spawning; match-over path skips reload; MATCH_SETUP unloads-if-loaded.
+   Parenting contract pinned: stickmen are children of the arena scene (unload frees bodies —
+   the movement.md:412 dependency); added to the Stickman Spawning forward contract.
+2. **Pause model corrected**: RSM `process_mode = PROCESS_MODE_ALWAYS` (load-bearing — PAUSABLE
+   would deadlock on first ESC since `_input` stops under tree pause); state timers = manual
+   delta accumulation guarded by `_is_paused` (no SceneTreeTimers); F7 coherent.
+3. **Save/Load contract aligned** (save-load.md edited too, central): `match_id` added to the
+   MVP+V1 schemas (reviewed, bounded); signals = `save_completed(success)` only (no `save_failed`
+   — E8, deps table, AC-RSM-7.3, OQ-RSM-11 all updated); `total_wins` = MATCH wins at MATCH_END
+   (save-load.md triggers/deps/AC rewritten).
+4. **Load-failure policy**: retry once (`ARENA_LOAD_MAX_RETRIES = 1`) → terminal `ERROR` state
+   (no auto-restart, no match_id increment/save); Transition Table updated; E18 fixed;
+   AC-RSM-1.8 rewritten as "only Transition-Table transitions are legal".
+5. **67.5s canonical** (display MAY round to 68, display-only); injectable `time_provider` in
+   Shared Resources; AC-RSM-4.7 frame-counted (no wall-clock, completed centrally); recommended
+   1-6 and nice-to-haves applied (Rule 8 xref, DZ round-signal contract, F3 pre-increment note,
+   E4 cleanup, winner = stickman index int, E12 winner-lock AC added).
+
+---
+
 ## Review — 2026-07-05 — Verdict: NEEDS REVISION
 Scope signal: M
 Depth: Lean (single-session reviewer subagent, no specialist panel)
