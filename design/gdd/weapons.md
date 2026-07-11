@@ -1,6 +1,6 @@
 # Weapons
 
-> **Status**: In Design (revised 2026-07-05 — review blockers resolved, pending re-check)
+> **Status**: Approved (2026-07-05 — lean re-check passed; see review log)
 > **Author**: Francesco Guidieri + game-designer (orchestrator) + systems-designer + creative-director + art-director + qa-lead
 > **Last Updated**: 2026-07-05
 > **Implements Pillar**: Le Armi Sono il Dramma (Pillar 2) — primary; Caos Leggibile (Pillar 1) — supporting
@@ -423,7 +423,7 @@ The swing Area2D is anchored to the swinger and rotates with the swing animation
 
 Both projectiles' `Area2D` masks include `WORLD (1)` for despawn detection (separate from the `WEAPON_HITBOX (5)` mask used for hits). On wall contact:
 - Slingshot pellet: `queue_free` immediately. No hit registered.
-- Banana projectile: transitions to FLOOR_PEEL state at the contact point (per Rule 7 mode 2). The peel then sits at the wall-adjacent position. Since stickmen cannot stand inside walls, the peel may be unreachable — it sits inert until `peel_lifetime = 3.5s` expires. Acceptable: thrown bananas wasted on walls deny themselves.
+- Banana projectile: enters FLOOR_PEEL mode at the contact point — the projectile node is freed and an independent `BananaFloor` is spawned there (per Rule 7 mode 2 / AC-WN-02 lifecycle). The peel then sits at the wall-adjacent position. Since stickmen cannot stand inside walls, the peel may be unreachable — it sits inert until `peel_lifetime = 3.5s` expires. Acceptable: thrown bananas wasted on walls deny themselves.
 
 ### E3 — Bomb thrown into a wall (no bounce)
 
@@ -950,7 +950,7 @@ Test location: `tests/integration/weapons/integration_test.gd`
 | OQ-WPN-01 | Are the locked numerical values (Mocio 20/700, Slingshot 25/900, Bomb 100/2400, Banana 3/1600) actually right? Derived on paper. Only playtest confirms. | game-designer + playtest | Sprint 1 Week 3-4 prototype playtest. Tune by ear and feel. Mark final values "POST-PLAYTEST FINAL" in Tuning Knobs section. | Sprint 1 Week 3-4 |
 | OQ-WPN-02 | Is the bomb one-shot at center (D_max=100) too punishing in playtest? Players may complain about "no counter-play" if the 1.2s fuse window is too tight. | game-designer + playtest | If 3+ players in a single session report "I couldn't escape" → reduce D_max to 80 OR raise fuse_delay to 1.5s. Decide one or the other, not both (would over-correct). | Sprint 1 Week 4 |
 | OQ-WPN-03 | Is the Slingshot AMMO_MAX=3 right? Could be 1 (extreme tension) or 5 (more forgiving) or unlimited (the V1 path). | game-designer + playtest | Default 3; A/B test 1 vs 3 vs 5 in MVP playtest if pacing feels off. | Sprint 1 Week 3 |
-| OQ-WPN-04 | Banana slip event: should it use deterministic random direction (seeded for replay-fairness, per W-F6) or true random per-trigger? | gameplay-programmer + game-designer | Default deterministic per W-F6 (seeded by `frame_index XOR peel_position.hash()`) — replay-stable. If playtest shows the predictable direction is exploitable, switch to true random. | Sprint 1 Week 4 |
+| OQ-WPN-04 | Banana slip event: should it use deterministic random direction (seeded for replay-fairness, per W-F6) or true random per-trigger? | gameplay-programmer + game-designer | Default deterministic per W-F6 (seeded by `frame_index XOR hash(peel_position)` — global `hash()`, Vector2 has no `.hash()` method) — replay-stable. If playtest shows the predictable direction is exploitable, switch to true random. | Sprint 1 Week 4 |
 | OQ-WPN-05 | The 0.5s pickup immunity (AC-WL-03): is it noticeable / annoying? Players who genuinely want to swap might experience the 0.5s as "the game ignored my pickup." | game-designer + playtest | Default 0.5s. Reduce to 0.3s if players report the immunity is felt; raise to 0.7s only if accidental drops are observed. | Sprint 1 Week 3 |
 | OQ-WPN-06 | Rarity weights (50/35/15) — too many bombs? too few? | game-designer + playtest | Default 50/35/15. Track per-match: bombs per round average; ideal is 0.5-1.0 bombs per round. Adjust weights if the average drifts outside [0.4, 1.2]. | Sprint 1 Week 4 |
 | OQ-WPN-07 | Should there be a 5th MVP weapon to expand the 4-quadrant spectrum? E.g., a slow-fire melee (hammer with longer cooldown but more knockback) for Pillar 2 variety. | creative-director + producer | Out of MVP scope. Flag for V1. The 4 weapons cover the 4 mechanical quadrants; a 5th would compete with one of the existing 4 unless it's qualitatively different. | V1 design |

@@ -1,6 +1,6 @@
 # Movement (Ragdoll Physics)
 
-> **Status**: In Design (revised 2026-07-05 — full-depth re-review FIX-NOW items applied, pending lean re-check)
+> **Status**: Approved (2026-07-05 — lean re-check passed; see review log)
 > **Author**: Francesco Guidieri + game-designer (orchestrator) + systems-designer + gameplay-programmer + technical-artist + art-director (specialists per section)
 > **Last Updated**: 2026-07-05 (physics model revised per ADR-0001 + prototype validation 2026-05-17)
 > **Implements Pillar**: Caos Leggibile (Pillar 1) — primary; Round Veloci, Decisioni Grosse (Pillar 3) — supporting
@@ -524,7 +524,7 @@ All Movement values must be marked **PROVISIONAL — confirmed in playtest** unt
 | Number of states | 2 (`ACTIVE`, `DEAD`) | No `STUNNED` — input-during-knockback is the design (Rule 7). |
 | `physics_ticks_per_second` | 60 (Godot default) | Locked to keep tuning stable across machines. |
 | `lock_rotation` | `false` | Free physics rotation is the comedy primitive (per art-director Section V/A). |
-| Collision layer system | 4 layers (WORLD, STICKMAN, HAZARD_TRIGGER, WEAPON_PICKUP) | Coupled to Arena/Map Loader Rule 9 + Combat assumptions. |
+| Collision layer system | 4 layers (WORLD, STICKMAN, HAZARD_TRIGGER, WEAPON_PICKUP) | Coupled to Arena/Map Loader Rule 10 (Collision Bodies & Layers — implements this table) + Combat assumptions. |
 
 ### Knob Interactions
 

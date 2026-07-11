@@ -3,6 +3,13 @@
 *Last updated: 2026-07-05 (post-FIX-NOW session)*
 
 ## Current Task
+**ALL 5 CORE GDDs APPROVED (2026-07-05).** The 4 lean re-checks are done: Weapons and Arena
+passed clean; Combat and RSM had AC/table-sync residuals (the interrupted agents' unfinished
+mirrors) which were fixed in the same pass and verified. systems-index rows 8/9/10/12/13 =
+Approved; all 5 GDD Status headers flipped. NEXT: `/consistency-check` (new values vs registry),
+then `/prototype full-round` (G7/G8 evidence), then `/create-architecture`.
+
+### Previous step (for context):
 **All 4 GDD revisions APPLIED (2026-07-05, post-review).** The 18 blocking items across
 arena/combat/weapons/RSM are resolved (revision subagents + central completion after a
 session-limit interruption; every blocker verified closed by grep spot-checks). Also edited:
@@ -147,5 +154,5 @@ formal min-spec protocol, dedicated perf-runner build-out, "Jolt is 3D-only" sou
 <!-- STATUS -->
 Epic: Pre-production
 Feature: GDD review & revision
-Task: 4 GDD revisions applied (18/18 blockers). Next: lean re-checks x4
+Task: 5/5 core GDDs Approved. Next: /consistency-check, then /prototype full-round
 <!-- /STATUS -->

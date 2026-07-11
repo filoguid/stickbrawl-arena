@@ -4,6 +4,20 @@ Revision history for `design/gdd/weapons.md`. Newest entry first.
 
 ---
 
+## Review — 2026-07-05 (lean re-check) — Verdict: APPROVED
+Scope signal: M
+Depth: Lean closure verification (fresh reviewer subagent, read-only)
+Blocking items: 0 | Recommended: 0 | Cosmetic residuals: 2 (fixed same pass)
+Prior verdict resolved: Yes — all 6 blocking items verified closed with line evidence; every
+W-F3 travel-table row recomputed and confirmed (J/20 live, 0.87×J/6 corpse); P(≥1 bomb) 48%
+verified; sweep clean (no Godot-3 apply_impulse, no stale J/6-as-live, no hand-release fuse,
+no V_MAX, all apply_external_impulse 1-arg). Cosmetic fixes applied same pass: OQ-WPN-04
+`.hash()` token → global `hash()`; E2 wall-contact wording aligned to the two-node BananaFloor
+lifecycle. Recommended spot-checks (fuse landing-only, Rule 9 artifact, aim-window figures,
+Mocio anchor, dep flags) all confirmed closed.
+
+---
+
 ## Revision — 2026-07-05 — All findings resolved (pending re-check)
 
 Resolves the 2026-07-05 review (6 blocking + 10 recommended + nice-to-haves). Applied by a

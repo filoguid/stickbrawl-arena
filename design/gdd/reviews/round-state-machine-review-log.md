@@ -4,6 +4,25 @@ Revision history for `design/gdd/round-state-machine.md`. Newest entry first.
 
 ---
 
+## Review — 2026-07-05 (lean re-check) — Verdict: APPROVED
+Scope signal: M
+Depth: Lean closure verification (fresh reviewer subagent, read-only) + same-session residual fixes
+Blocking items: 0 remaining | First pass verdict: STILL NEEDS REVISION (design sound + mirrored;
+AC/table sync residuals)
+Prior verdict resolved: Yes.
+Re-check confirmed all 5 lead rulings honored in the normative sections (reload lifecycle,
+PROCESS_MODE_ALWAYS + manual timers + time_provider, Save/Load mirror incl. match_id and no
+save_failed, retry-once-then-ERROR, 67.5 canonical). Residuals found and fixed in the same pass:
+AC-RSM-1.8 rewritten as "only Transition-Table transitions are legal" (was still the old >1-jump
+text); AC-RSM-3.2 → unload at POST_ROUND *exit*, next-round path only; AC-VA-03 → 45/67.5/90s;
+save-load.md "Round lost / after each round" trigger row deleted + Overview cadence fixed;
+State enum + Locked table 6→7 states (ERROR); deps-table Input row → idiomatic
+`event.is_action_pressed` under ALWAYS; E20 rewritten for the no-unload match-over path.
+Minor deferred (non-blocking): null vs NO_WINNER(-1) mixed usage in F3/F4/F5 prose + some H2 ACs
+— cleanup opportunity at architecture time, semantics unambiguous.
+
+---
+
 ## Revision — 2026-07-05 — All findings resolved (pending re-check)
 
 Resolves the 2026-07-05 review (4 blocking + 6 recommended + nice-to-haves). Applied by a

@@ -10,7 +10,7 @@
 
 ## Overview
 
-The **Save/Load** system is the browser-persistence layer for Stickbrawl Arena. It serializes a small JSON file (`user://save.json`) containing the player's persistent state — in MVP, just `total_wins` — and auto-saves on every meaningful event (round end, scene change, settings change). Storage backend on Web (HTML5 export) is **IndexedDB** via Godot's `user://` mapping, NOT raw browser LocalStorage; on desktop builds it writes to the OS user data directory. The system exposes a single `SaveLoad` autoload with `get(key)` / `set(key, value)` / `save()` / `load()` methods, plus a versioned schema with explicit migration logic so future V1 additions (cosmetics, coins, settings) don't invalidate existing players' data.
+The **Save/Load** system is the browser-persistence layer for Stickbrawl Arena. It serializes a small JSON file (`user://save.json`) containing the player's persistent state — in MVP, `total_wins` + `match_id` — and auto-saves on every meaningful event (match start, match win, settings change). Storage backend on Web (HTML5 export) is **IndexedDB** via Godot's `user://` mapping, NOT raw browser LocalStorage; on desktop builds it writes to the OS user data directory. The system exposes a single `SaveLoad` autoload with `get(key)` / `set(key, value)` / `save()` / `load()` methods, plus a versioned schema with explicit migration logic so future V1 additions (cosmetics, coins, settings) don't invalidate existing players' data.
 
 ## Player Fantasy
 
@@ -97,7 +97,6 @@ The system auto-saves on these events:
 |---|---|---|
 | Match started (`match_id` bump) | Round State Machine | At MATCH_SETUP, once per match |
 | Match won (`total_wins` bump) | Round State Machine | At MATCH_END, only on player match WIN |
-| Round lost | Round State Machine | After each round |
 | Settings changed (V1) | Settings/Pause Menu | On any slider release |
 | Cosmetic unlocked (V1) | Cosmetic Unlock UI | On unlock event |
 | Application quitting | NOTIFICATION_WM_CLOSE_REQUEST handler | Final save before quit |

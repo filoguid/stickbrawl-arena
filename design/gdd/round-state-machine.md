@@ -1,6 +1,6 @@
 # Round State Machine
 
-> **Status**: In Design (revised 2026-07-05 — review blockers resolved, pending re-check)
+> **Status**: Approved (2026-07-05 — lean re-check passed; see review log)
 > **Author**: Francesco Guidieri + game-designer (orchestrator) + systems-designer + creative-director + qa-lead
 > **Last Updated**: 2026-07-05
 > **Implements Pillar**: Round Veloci, Decisioni Grosse (Pillar 3) — primary; Vittoria Che Si Sente (Pillar 4) — primary
@@ -699,7 +699,7 @@ H&D bug: `died` fires twice for same stickman in same round. RSM's `_alive_flags
 
 ### E20 — Match-end detection during POST_ROUND.arena_unloaded race
 
-POST_ROUND calls `request_unload`. Awaits `arena_unloaded`. If `arena_unloaded` fires same frame as F3's match-end check: order-of-operations matters. RSM design: F3 check runs FIRST (synchronous, on POST_ROUND entry). If match_over: transition to MATCH_END (DOES NOT wait for arena_unloaded; the arena will be cleaned up by Godot's tree freeing eventually, or RSM keeps the request_unload pending and transitions). Acceptable: the 2-3s POST_ROUND_DISPLAY_DURATION timer covers any transient cleanup latency.
+Order-of-operations at POST_ROUND: the F3 match-over check runs FIRST (synchronous, on POST_ROUND entry, pre-increment). If match_over: transition to MATCH_END with NO unload/reload at all — the arena stays loaded and the next MATCH_SETUP's unload-if-loaded guard frees it (Rule 6 match-over path). If the match continues: unload/await/increment/reload happen at POST_ROUND *exit* (Rule 6), so no unload can race the F3 check. The 3.0s POST_ROUND_DISPLAY_DURATION covers any transient cleanup latency.
 
 ### E21 — Pause during ROUND_INTRO timer
 
@@ -732,7 +732,7 @@ Guard: `if _state != State.FIGHTING: return`. Late `died` signals are silently i
 | **Camera / View** | Hard | RSM calls `CameraView.kill_shot_freeze(camera)` at KILL_SHOT entry. Listens for `freeze_completed`. | Visual freeze owned by Camera; trigger owned by RSM. |
 | **Audio** | Hard | RSM calls `AudioBus.play_music(track)` at MATCH_SETUP, `play_sting("kill_shot_sting")` and `play_sting("defeat_sting")` at KILL_SHOT, `play_sting("round_intro_scratch")` at ROUND_INTRO. Listens for `sting_completed` to chain stings. | Music plays continuously across rounds within match. |
 | **Save/Load** | Hard | RSM calls `SaveLoad.set("match_id", N); SaveLoad.save()` at MATCH_SETUP. Calls `SaveLoad.set("total_wins", N+1); SaveLoad.save()` at MATCH_END (only if player match WIN). `save()` returns `bool`; failures surface via `save_completed(false)` (no `save_failed` signal exists). | IndexedDB-backed `user://` on Web. Defensive on failure (E8). |
-| **Input** | Hard (via `_input` callback) | RSM handles `Input.is_action_just_pressed(&"pause")` via `_input(event)` (active regardless of `get_tree().paused`). | RSM is the pause owner. |
+| **Input** | Hard (via `_input` callback) | RSM handles the `pause` action via `_input(event)` + `event.is_action_pressed(&"pause")` — delivered while paused because RSM runs `PROCESS_MODE_ALWAYS` (Rule 8). | RSM is the pause owner. |
 | **Stickman Spawning** (not yet authored) | Hard | RSM calls `Stickman_Spawner.spawn_all(spawn_points)` at ROUND_INTRO entry. | Spawner uses Arena's `get_stickman_spawn_points()`. |
 | **Bot AI** (not yet authored) | Hard | RSM calls `Bot_AI.match_started()` at MATCH_SETUP, `Bot_AI.match_ended()` at MATCH_END. Bots receive `round_started`/`round_ended` signals like Weapons. | Bot AI must disable evaluation outside FIGHTING. |
 
@@ -750,7 +750,7 @@ Guard: `if _state != State.FIGHTING: return`. Late `died` signals are silently i
 ### Shared Resources
 
 - **`RoundStateMachine`** (autoload or scene-tree singleton — location TBD in architecture phase): owns the FSM, the timers, the win-condition logic. Public accessors: `get_state() -> State`, `get_round_index() -> int`, `get_match_id() -> int`, `get_wins() -> Dictionary`, `get_round_timer() -> float`. All read-only from outside.
-- **`State` enum**: 6-value enum (MATCH_SETUP, ROUND_INTRO, FIGHTING, KILL_SHOT, POST_ROUND, MATCH_END). Public type for downstream systems that need to gate behavior on RSM state.
+- **`State` enum**: 7-value enum (MATCH_SETUP, ROUND_INTRO, FIGHTING, KILL_SHOT, POST_ROUND, MATCH_END, ERROR). Public type for downstream systems that need to gate behavior on RSM state.
 - **`PlayerOutcome` enum**: WIN / LOSS / DRAW. Used in `match_ended` payload.
 - **`DangerZonePhase` enum**: SAFE / WARNING / CLOSING / LETHAL. Used in `danger_zone_phase_changed` payload.
 
@@ -817,7 +817,7 @@ Constraint: `T_WARN < T_CLOSE < T_LETHAL < ROUND_HARD_TIMEOUT`. RSM asserts this
 
 | Locked value | Value | Reason |
 |---|---|---|
-| Number of states | 6 (MATCH_SETUP, ROUND_INTRO, FIGHTING, KILL_SHOT, POST_ROUND, MATCH_END) | Coupled to round/match lifecycle. Changing FSM shape requires re-coordinating all downstream signal contracts. |
+| Number of states | 7 (MATCH_SETUP, ROUND_INTRO, FIGHTING, KILL_SHOT, POST_ROUND, MATCH_END, ERROR) | Coupled to round/match lifecycle. ERROR is terminal (Rule 13). Changing FSM shape requires re-coordinating all downstream signal contracts. |
 | `WINS_TO_WIN_MATCH` | 2 | Game-concept locked (best-of-3). Change to 3 = best-of-5, doubles session length, requires UI revision. |
 | `STICKMAN_COUNT` | 4 (1 player + 3 bots) | Game-concept locked MVP. |
 | Danger Zone implementation as flag-in-FIGHTING | Locked | Adding 7th state would double FSM transition table without functional gain. |
@@ -932,7 +932,7 @@ Test location: `tests/unit/rsm/state_transitions_test.gd`
 - **AC-RSM-1.5 — `match_ended` emitted at MATCH_END entry**: GIVEN match-end condition, WHEN transition to MATCH_END, THEN `match_ended(winner, wins_table, player_outcome)` emitted with `player_outcome` ∈ {WIN, LOSS, DRAW}.
 - **AC-RSM-1.6 — `round_index` increments per round**: GIVEN match begins at round_index=0, WHEN each round completes (POST_ROUND → ROUND_INTRO transition), THEN round_index increments by 1. Reaches max 2 in best-of-3.
 - **AC-RSM-1.7 — `match_id` increments per match**: GIVEN match N ends, WHEN new MATCH_SETUP, THEN match_id == N + 1; persisted via SaveLoad.save before MATCH_SETUP exit.
-- **AC-RSM-1.8 — No state skip**: GIVEN any condition, WHEN frame processes, THEN RSM cannot jump >1 state forward (FIGHTING cannot go directly to MATCH_END without POST_ROUND).
+- **AC-RSM-1.8 — Only Transition-Table transitions are legal**: GIVEN any condition, WHEN a state transition occurs, THEN the (from_state, to_state, trigger) tuple appears in the Transition Table (Rule 12) — no other transition is ever taken. Verifiable by instrumenting `_transition_to()` and asserting every recorded tuple against the table (covers the FIGHTING→POST_ROUND timeout skip AND the MATCH_SETUP/ROUND_INTRO→ERROR paths as legal; FIGHTING→MATCH_END remains illegal because it is not listed).
 - **AC-RSM-1.9 — Timeout SKIPS KILL_SHOT**: GIVEN `_round_timer >= 180s` AND alive_count > 1, WHEN F5 timeout resolution fires, THEN transition is FIGHTING → POST_ROUND (NOT through KILL_SHOT). Camera.kill_shot_freeze is NOT called.
 
 ### H2 — Win Condition Logic (Logic, BLOCKING)
@@ -952,7 +952,7 @@ Test location: `tests/unit/rsm/win_condition_test.gd`
 Test location: `tests/integration/rsm/`
 
 - **AC-RSM-3.1 — Arena.request_load called at MATCH_SETUP**: GIVEN MATCH_SETUP entry, WHEN _enter completes, THEN `arena_loader.request_load("arena_01")` called exactly once.
-- **AC-RSM-3.2 — Arena.request_unload called at POST_ROUND**: GIVEN POST_ROUND entry (with match continuing), WHEN _enter completes, THEN `arena_loader.request_unload()` called exactly once.
+- **AC-RSM-3.2 — Arena.request_unload called at POST_ROUND exit (next-round path)**: GIVEN POST_ROUND completes with the match continuing, WHEN the exit sequence runs (Rule 6: unload → await `arena_unloaded` → increment `round_index` → `request_load`), THEN `arena_loader.request_unload()` is called exactly once, BEFORE `request_load`, and NOT during POST_ROUND entry. On the match-over path, `request_unload` is NOT called (MATCH_SETUP's unload-if-loaded guard owns cleanup).
 - **AC-RSM-3.3 — Camera.kill_shot_freeze called once per KILL_SHOT entry**: GIVEN KILL_SHOT entry, WHEN _enter completes, THEN `CameraView.kill_shot_freeze(camera)` called exactly once. NEVER called outside KILL_SHOT entry.
 - **AC-RSM-3.4 — Audio sting on player outcome**: GIVEN KILL_SHOT entry, WHEN _enter, THEN if player is survivor: `play_sting("kill_shot_sting")`; else: `play_sting("kill_shot_sting")` THEN `play_sting("defeat_sting")` (chained via sting_completed). Exactly 1-2 sting calls per round.
 - **AC-RSM-3.5 — Music continues across rounds within match**: GIVEN music playing in round 0 FIGHTING, WHEN transition through KILL_SHOT → POST_ROUND → ROUND_INTRO → FIGHTING for round 1, THEN `play_music()` is NOT called again. Music continues from current position. (Verifiable via spy on AudioBus.play_music.)
@@ -997,7 +997,7 @@ Evidence: `production/qa/evidence/`
 
 - **AC-VA-01 — Pre-round circle visible during ROUND_INTRO**: GIVEN ROUND_INTRO active, WHEN observed, THEN expanding circle is visible at arena center, Tweens to bounds over 2.0s. Lead sign-off.
 - **AC-VA-02 — Kill-shot freeze + sting sync**: GIVEN KILL_SHOT entry, WHEN observed, THEN camera freeze AND victory sting trigger same frame; sting plays through freeze (slow-mo audio per Camera GDD). Lead sign-off.
-- **AC-VA-03 — Round 3 zone is visibly faster**: GIVEN match in round 3 (round_index=2), WHEN observed, THEN Danger Zone WARNING/CLOSING/LETHAL phases fire at 45/68/90s instead of 60/90/120s. Verifiable via spy on `danger_zone_phase_changed` timestamps.
+- **AC-VA-03 — Round 3 zone is visibly faster**: GIVEN match in round 3 (round_index=2), WHEN observed, THEN Danger Zone WARNING/CLOSING/LETHAL phases fire at 45/**67.5**/90s instead of 60/90/120s (canonical F2 values — a UI display MAY show "68" but timestamps assert 67.5, per the Rule 12 canonical-value note). Verifiable via spy on `danger_zone_phase_changed` timestamps.
 - **AC-VA-04 — Music continuity across rounds**: GIVEN match in progress, WHEN transitioning round 0 → round 1, THEN music does not pause/restart audibly. Manual playtest sign-off.
 
 ### Story Classification

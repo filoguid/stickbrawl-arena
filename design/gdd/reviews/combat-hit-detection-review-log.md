@@ -4,6 +4,22 @@ Revision history for `design/gdd/combat-hit-detection.md`. Newest entry first.
 
 ---
 
+## Review — 2026-07-05 (lean re-check) — Verdict: APPROVED
+Scope signal: M
+Depth: Lean closure verification (fresh reviewer subagent, read-only) + same-session residual fixes
+Blocking items: 0 remaining | First pass verdict: STILL NEEDS REVISION (4/5 closed, 1 residual + 2 mirror contradictions)
+Prior verdict resolved: Yes.
+Re-check found blockers 1/3/4/5 genuinely closed (dead-only model propagated to movement+weapons
+with no surviving "alive or dead" wording; damage pass-through; deferred poll; authored refs +
+K_max 2400). Residuals found and fixed in the same pass: AC-RD-03 still required per-target hit
+SFX (→ rewritten: reactions minus SFX + exactly one bomb_explode, spy-asserted); OQ-COM-01/09
+still open in the OQ table (→ flipped RESOLVED: RSM DRAW; banana base_damage=3); Interactions +
+Dependencies + V/A tables still showed raw set_shader_parameter / "spikes compound" (→ aligned to
+set_intensity() + latest-write-wins per Rule 8/E11); stale "when Weapons is authored" tense ×3 and
+Overview/F4 banana descriptions reconciled with weapons.md Rule 7. Verified closed post-fix.
+
+---
+
 ## Revision — 2026-07-05 — All findings resolved (pending re-check)
 
 Resolves the 2026-07-05 review (5 blocking + 8 recommended + nice-to-haves). Applied by a

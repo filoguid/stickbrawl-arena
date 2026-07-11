@@ -4,6 +4,20 @@ Revision history for `design/gdd/arena-map-loader.md`. Newest entry first.
 
 ---
 
+## Review — 2026-07-05 (lean re-check) — Verdict: APPROVED
+Scope signal: M
+Depth: Lean closure verification (fresh reviewer subagent, read-only)
+Blocking items: 0 | Minor cleanups: 3 (fixed same pass)
+Prior verdict resolved: Yes — all 3 blocking items verified closed: Rule 10 collision spec
+matches movement.md Rule 9 LINE FOR LINE (walls StaticBody2D WORLD(1)/mask 0; hazards + rings
+Area2D with mask STICKMAN(2)); get_round_seed + Weapons backlink present with pre-load behavior
+defined; ARENA_MIN_VALID_SUBSETS=8 + fully-specified F2 fallback make AC-H7.1/H3.14 guaranteed.
+Stale sweep clean (Jolt OQ closed, MEMORY_STATIC_MAX, F4 seed canonical). Minor cleanups applied
+same pass: 4 stale chalk-ring Polygon2D mentions → Line2D (:123/:366/:450/:467); AC-H2.6 now
+asserts unit length + inward direction; movement.md:527 pointer → "Arena Rule 10".
+
+---
+
 ## Revision — 2026-07-05 — All findings resolved (pending re-check)
 
 Resolves the 2026-07-05 review (3 blocking + 9 recommended + nice-to-haves). Applied by a

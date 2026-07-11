@@ -2,7 +2,7 @@
 
 > **Status**: Draft
 > **Created**: 2026-05-09
-> **Last Updated**: 2026-07-05 (11 GDDs complete; Movement Approved; Arena/Combat/Weapons/RSM revised → pending re-check)
+> **Last Updated**: 2026-07-05 (11 GDDs complete; **5 core GDDs Approved**: Movement, Arena, Combat, Weapons, RSM)
 > **Source Concept**: design/gdd/game-concept.md
 > **Visual Authority**: design/art/art-bible.md
 
@@ -27,12 +27,12 @@ The systems are ordered by the four pillars: every Foundation system enables *Ca
 | 5 | Save/Load (LocalStorage) (inferred) | Persistence | MVP | Designed (pending review) | design/gdd/save-load.md | — |
 | 6 | VFX / Particles (inferred) | Core | MVP | Not Started | — | (no shader inheritance — particles use CPUParticles2D unshaded; concept-level dep only) |
 | 7 | Health & Damage (inferred) | Gameplay | MVP | Designed (pending review) | design/gdd/health-damage.md | — |
-| 8 | Arena / Map Loader | Core | MVP | Revised (2026-07-05 — 3/3 blocking resolved: Rule 10 collision spec, get_round_seed API, AC repairs; pending re-check) | design/gdd/arena-map-loader.md | Crayon Wobble Shader |
+| 8 | Arena / Map Loader | Core | MVP | **Approved** (lean re-check 2026-07-05: 3/3 closed, layer table = Movement Rule 9 exact — see review log) | design/gdd/arena-map-loader.md | Crayon Wobble Shader |
 | 9 | Movement (Ragdoll Physics) | Gameplay | MVP | **Approved** (lean re-check 2026-07-05: 16/16 FIX-NOW closed — see review log; 8 GATEs registered in active.md) | design/gdd/movement.md | Input, Camera/View, Health & Damage |
-| 10 | Combat / Hit Detection | Gameplay | MVP | Revised (2026-07-05 — 5/5 blocking resolved: AOE dead-only model, audio codified, damage pass-through, deferred poll, refs updated; pending re-check) | design/gdd/combat-hit-detection.md | Movement, Health & Damage, VFX, Camera/View, Audio, Crayon Wobble Shader, Weapons |
+| 10 | Combat / Hit Detection | Gameplay | MVP | **Approved** (lean re-check 2026-07-05: 5/5 closed after same-pass residual fixes — see review log) | design/gdd/combat-hit-detection.md | Movement, Health & Damage, VFX, Camera/View, Audio, Crayon Wobble Shader, Weapons |
 | 11 | Stickman Spawning (inferred) | Gameplay | MVP | Not Started | — | Arena, Movement |
-| 12 | Round State Machine | Core | MVP | Revised (2026-07-05 — 4/4 blocking resolved: reload lifecycle unified, PROCESS_MODE_ALWAYS pause, Save/Load contract aligned (save-load.md edited too), retry-then-ERROR; pending re-check) | design/gdd/round-state-machine.md | Health & Damage, Save/Load, Camera, Audio, Arena, Weapons, Bot AI, Stickman Spawning |
-| 13 | Weapons | Gameplay | MVP | Revised (2026-07-05 — 6/6 blocking resolved: measured envelopes + legibility decision, torque spin, bomb landing spec, peel arm delay, numbers fixed; pending re-check) | design/gdd/weapons.md | Movement, Combat, VFX, Audio, Arena, RSM, Wobble Shader |
+| 12 | Round State Machine | Core | MVP | **Approved** (lean re-check 2026-07-05: 4/4 closed after same-pass AC/table sync fixes; save-load.md mirrored — see review log) | design/gdd/round-state-machine.md | Health & Damage, Save/Load, Camera, Audio, Arena, Weapons, Bot AI, Stickman Spawning |
+| 13 | Weapons | Gameplay | MVP | **Approved** (lean re-check 2026-07-05: 6/6 closed, travel table arithmetic verified — see review log) | design/gdd/weapons.md | Movement, Combat, VFX, Audio, Arena, RSM, Wobble Shader |
 | 14 | Weapon Spawning (inferred) | Gameplay | MVP | Not Started | — | Arena, Weapons |
 | 15 | Danger Zone (Shrinking Arena) | Gameplay | MVP | Not Started | — | Arena, Health & Damage, Round State Machine |
 | 16 | Bot AI | Gameplay | MVP | Not Started | — | Movement, Weapons, Combat, Arena |

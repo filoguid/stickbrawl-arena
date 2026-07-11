@@ -1,6 +1,6 @@
 # Arena / Map Loader
 
-> **Status**: In Design (revised 2026-07-05 — review blockers resolved, pending re-check)
+> **Status**: Approved (2026-07-05 — lean re-check passed; see review log)
 > **Author**: Francesco Guidieri + game-designer (orchestrator) + level-designer + technical-artist (specialists TBD per section)
 > **Last Updated**: 2026-07-05
 > **Implements Pillar**: Le Armi Sono il Dramma (primary), Round Veloci, Decisioni Grosse (primary), Caos Leggibile (supporting), Vittoria Che Si Sente (supporting)
@@ -120,7 +120,7 @@ WobbleArena.apply_to_layer(TML_Walls,   0.6)
 WobbleArena.apply_to_layer(TML_Hazards, 0.6)
 ```
 
-`WobbleArena.apply_to_layer(layer: TileMapLayer, intensity: float)` is a separate helper from `WobbleSprite.apply_to(node)` (per Crayon Wobble Shader GDD) — it duplicates the shared shader material, sets a per-layer `wobble_phase = randf_range(0.0, TAU)`, and sets `wobble_intensity` to the passed value. Loose `Polygon2D` / `Sprite2D` nodes (chalk rings, hazard polygons) use the standard `WobbleSprite.apply_to()` helper.
+`WobbleArena.apply_to_layer(layer: TileMapLayer, intensity: float)` is a separate helper from `WobbleSprite.apply_to(node)` (per Crayon Wobble Shader GDD) — it duplicates the shared shader material, sets a per-layer `wobble_phase = randf_range(0.0, TAU)`, and sets `wobble_intensity` to the passed value. Loose visual nodes (chalk-ring `Line2D`s per Rule 2, hazard `Polygon2D`s) use the standard `WobbleSprite.apply_to()` helper.
 
 The two helpers exist as separate functions because a `TileMapLayer` operates on an atlas with `TEXTURE_PIXEL_SIZE` relative to the atlas, while a `Sprite2D` operates on a single quad — same parameter contract, different node identity.
 
@@ -363,7 +363,7 @@ All distinct. None are zero.
 
 | System | Hard / Soft | Interface | Notes |
 |---|---|---|---|
-| **Crayon Wobble Shader** | Hard | Loader assigns the duplicated `ShaderMaterial` to all three `TileMapLayer` nodes via `WobbleArena.apply_to_layer(layer, intensity)`; loose `Polygon2D` / `Sprite2D` (chalk rings, hazard polygons) use `WobbleSprite.apply_to(node)`. Reads the constant `arena_floor_wobble_intensity = 0.6` from registry. | If the shader resource is renamed/moved, the arena scene breaks. The shader does not need to know about the arena (one-way). |
+| **Crayon Wobble Shader** | Hard | Loader assigns the duplicated `ShaderMaterial` to all three `TileMapLayer` nodes via `WobbleArena.apply_to_layer(layer, intensity)`; loose visual nodes (chalk-ring `Line2D`s per Rule 2, hazard `Polygon2D`s) use `WobbleSprite.apply_to(node)`. Reads the constant `arena_floor_wobble_intensity = 0.6` from registry. | If the shader resource is renamed/moved, the arena scene breaks. The shader does not need to know about the arena (one-way). |
 | **Round State Machine** | Hard (inverted — RSM owns timing, loader is a service) | RSM calls `request_load(arena_id)` and `request_unload()`; loader emits `arena_loaded(arena_id)` and `arena_unloaded()` signals. RSM also provides `round_index` for F1 spawn rotation and (via Save/Load) the `match_id` for F4 seed derivation. | RSM must be authored as the loader's caller — see Bidirectional Consistency below. |
 | **Save/Load** | Soft (indirect, via Round State Machine) | Loader does not call Save/Load directly — it receives `match_id` as a parameter. | Documented for traceability. |
 
@@ -447,7 +447,7 @@ The following values are intentionally NOT tuning knobs because they shape the s
 - **Wobble phase re-randomization on each instantiation**: every round, the loader re-instantiates `Arena.tscn`. The `WobbleArena.apply_to_layer()` call in each `TileMapLayer._ready()` sets `wobble_phase = randf_range(0.0, TAU)`. The "fresh page" feeling on round 2 vs round 1 is a *passive consequence* of correct re-instantiation, not a loader-authored behaviour. If the arena scene were ever reused via `reset()` instead of `queue_free()` + reload, this effect breaks silently. **Authoring contract**: the loader MUST re-instantiate per round, never reset-in-place.
 - **Inactive chalk-ring scuff rendering**: the 2 inactive `WeaponSpawn` markers that did not roll this round must render as visually distinct from the 4 active rings. Spec:
   - **Active ring**: full chalk-circle scrawl per Art Bible 3.2 — never filled, slightly broken, Crayon Black `#1A1A2E` outline, 1.5 px stroke (Tier 4 floor, z-index 5), wobble intensity 0.6.
-  - **Inactive ring**: same `Polygon2D` node, but `modulate.a = 0.25` (25% opacity), stroke reduced to 0.8 px effective. Wobble unchanged — the scuff still breathes, just quietly.
+  - **Inactive ring**: same `Line2D` node (Rule 2), but `modulate.a = 0.25` (25% opacity), width reduced to 0.8 px effective. Wobble unchanged — the scuff still breathes, just quietly.
   - Read: "this spot has been drawn before, but not today."
   - Loader sets active/inactive state immediately after spawn selection (Section C, Rule 4 step 3); does NOT defer this to Weapon Spawning.
 - **Hazard inner-stroke initial state**: hazard polygons (pits, spike clusters) render their proximity-triggered red inner-stroke (`#D94F3D`, Art Bible 4 + 3.5) at **zero opacity on load**. Loader sets `inner_stroke_opacity = 0.0` as a shader parameter on each hazard `Polygon2D` at instantiation time.
@@ -464,7 +464,7 @@ To prevent scope creep during implementation, the following are explicitly NOT l
 
 ### Asset implications
 
-- **Chalk-ring `Polygon2D` source geometry**: each of the 6 `WeaponSpawn` markers is accompanied by a pre-authored `Polygon2D` child node whose vertices define the broken chalk-circle outline per Art Bible 3.2. Hand-authored vertex arrays inside `Arena.tscn` (no separate asset file).
+- **Chalk-ring `Line2D` source geometry** (per Rule 2): each of the 6 `WeaponSpawn` markers is accompanied by a pre-authored `Line2D` child node (`width = 1.5`, `closed = true`) whose points define the broken chalk-circle outline per Art Bible 3.2. Hand-authored point arrays inside `Arena.tscn` (no separate asset file).
 - **Hazard geometry nodes**: pits (rough pentagon + inset dashed inner-stroke `Polygon2D`) and spike clusters (acute triangle groups) are `Polygon2D` nodes inside `Arena.tscn`. The "rough" quality is hand-authored vertex placement, not a separate sprite.
 - **Optional spike-tip texture overlays** (V1 polish, not MVP): `env_spike_tip_crayon_small.png` (up to 3 variants for visual diversity). Not required for MVP.
 
@@ -505,7 +505,7 @@ The Arena / Map Loader is in-world infrastructure — it never touches a `Contro
 - **AC-H2.3**: GIVEN the loader is in `Loaded` (any round), WHEN `get_stickman_spawn_points()` is called, THEN the return is an `Array[Marker2D]` of exactly 4 elements, each with non-zero `facing_direction` metadata.
 - **AC-H2.4**: GIVEN the loader is in `Loaded`, WHEN `get_weapon_spawn_points()` is called, THEN the return is an `Array[Marker2D]` of exactly 4 elements.
 - **AC-H2.5**: GIVEN the loader is in `Loaded` with `Arena.tscn` at 1× reference resolution, WHEN `get_arena_bounds()` is called, THEN the result is a `Rect2` with size `(1280, 720)`.
-- **AC-H2.6**: GIVEN the loader is in `Loaded`, WHEN `get_safe_corridor_hints()` is called, THEN the return is an `Array[Vector2]` of exactly 4 non-zero elements.
+- **AC-H2.6**: GIVEN the loader is in `Loaded`, WHEN `get_safe_corridor_hints()` is called, THEN the return is an `Array[Vector2]` of exactly 4 elements, each of unit length (`length()` == 1.0 ± 0.001) and pointing inward (positive dot product with the vector from its wall midpoint toward `ArenaCenter`).
 
 ### H3 — Formula Correctness
 
