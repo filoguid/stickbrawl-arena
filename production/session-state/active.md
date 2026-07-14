@@ -3,7 +3,16 @@
 *Last updated: 2026-07-05 (post-FIX-NOW session)*
 
 ## Current Task
-**ALL 5 CORE GDDs APPROVED (2026-07-05).** The 4 lean re-checks are done: Weapons and Arena
+**/consistency-check DONE (2026-07-14): PASS after 1 fix.** Full registry sweep (113 entries x
+11 GDDs): 110 clean; 1 real conflict fixed (combat Rule 9 melee row still said "off-center
+impulse for spin" -> aligned to apply_torque_impulse per weapons Rule 4; movement Rule 4
+hedging wording aligned too); 1 missing entry added (arena_id_mvp = "arena_01", shared by
+RSM + Arena). All 2026-07-05 revision constants verified coherent (torque 6000, clamp 480,
+arm delay 0.3, match_id chain, 67.5s, J/20 / 0.87xJ/6 / 4x envelopes, K_max 2400 in range).
+NEXT: `/prototype full-round` (G7/G8 evidence — FRESH session recommended), then the 8
+remaining GDDs, then `/create-architecture`.
+
+### Previous: ALL 5 CORE GDDs APPROVED (2026-07-05). The 4 lean re-checks are done: Weapons and Arena
 passed clean; Combat and RSM had AC/table-sync residuals (the interrupted agents' unfinished
 mirrors) which were fixed in the same pass and verified. systems-index rows 8/9/10/12/13 =
 Approved; all 5 GDD Status headers flipped. NEXT: `/consistency-check` (new values vs registry),
@@ -154,5 +163,5 @@ formal min-spec protocol, dedicated perf-runner build-out, "Jolt is 3D-only" sou
 <!-- STATUS -->
 Epic: Pre-production
 Feature: GDD review & revision
-Task: 5/5 core GDDs Approved. Next: /consistency-check, then /prototype full-round
+Task: consistency-check PASS (1 fix). Next: /prototype full-round (fresh session)
 <!-- /STATUS -->

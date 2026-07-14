@@ -117,7 +117,7 @@ if k != Vector2.ZERO:
 
 `lock_rotation = false`. The stickman rotates freely in 2D — full end-over-end tumbling is REQUIRED, not a problem to suppress (per art-director Section V/A and Art Bible 3.1: "posture and ragdoll physics create the read, not anatomy").
 
-`angular_damp = 4.0` is moderate — stickmen self-right within ~1 second during normal play, but receive satisfying spins on hits. The angular response is the primary visual channel for "that hit was big." Combat is responsible for applying off-center impulses (or a separate `apply_torque_impulse`) to produce intentional spin on hit.
+`angular_damp = 4.0` is moderate — stickmen self-right within ~1 second during normal play, but receive satisfying spins on hits. The angular response is the primary visual channel for "that hit was big." Combat produces intentional spin on hit via a separate `apply_torque_impulse` (canonical mechanism per weapons.md Rule 4, `MOCIO_SPIN_TORQUE`; off-center linear impulses are NOT used — the linear channel belongs exclusively to H&D knockback, E12).
 
 **Rule 5 — Linear Damping**
 

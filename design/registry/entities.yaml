@@ -37,7 +37,7 @@
 #   Each entry: name, status, source, referenced_by[], attributes{}, added, revised
 
 version: 1
-last_updated: "2026-05-10"  # Round State Machine GDD complete (after Weapons)
+last_updated: "2026-07-14"  # arena_id_mvp added by /consistency-check; 2026-07-05 revision constants verified
 
 # ─── ENTITIES ────────────────────────────────────────────────────────────────
 # Named game-world objects: enemies, NPCs, characters, factions, bosses.
@@ -439,6 +439,18 @@ constants:
     unit: shader_intensity_multiplier
     notes: "Pre-round expanding ring (Art Bible 2.2) — fixed value, set in ring scene _ready()."
     added: 2026-05-09
+    revised: ""
+
+  - name: arena_id_mvp
+    status: active
+    source: design/gdd/arena-map-loader.md
+    referenced_by:
+      - design/gdd/arena-map-loader.md
+      - design/gdd/round-state-machine.md
+    value: "arena_01"
+    unit: string_identifier
+    notes: "The MVP's single canonical arena identifier. RSM passes it to request_load('arena_01') (RSM Rules 6/13, AC-RSM-3.1); Arena resolves it to Arena.tscn (AC-H1.1/H1.2). Both systems must use this exact literal. Added 2026-07-14 by /consistency-check (shared cross-system string with no registry entry)."
+    added: 2026-07-14
     revised: ""
 
   - name: arena_floor_wobble_intensity

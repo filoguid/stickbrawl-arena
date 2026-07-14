@@ -224,7 +224,7 @@ Concurrent spikes overlap without cancelling — the implementation MUST NOT cal
 
 | Pattern | Detection mechanism | Dedup | Hitbox lifetime | Notes |
 |---|---|---|---|---|
-| **Melee swing (mocio)** | Area2D activated on swing-start, deactivated on swing-end | Per-swing `already_hit_this_swing` Dictionary (Rule 4) | ~0.3s scaled time | Off-center impulse for spin (Movement angular response). Tween scaled to `time_scale`. |
+| **Melee swing (mocio)** | Area2D activated on swing-start, deactivated on swing-end | Per-swing `already_hit_this_swing` Dictionary (Rule 4) | ~0.3s scaled time | Spin via `apply_torque_impulse(± MOCIO_SPIN_TORQUE)` on hit (weapons.md Rule 4; torque-only — linear knockback exclusively via the H&D channel). Tween scaled to `time_scale`. |
 | **Projectile (slingshot)** | Area2D on a moving RigidBody2D (or CharacterBody2D) | Implicit via `queue_free` on first hit | Until first hit OR despawn | No `already_hit` needed: the body destroys itself on hit. |
 | **AOE explosion (bomb)** | Synchronous `intersect_shape` query at detonate | N/A — one-shot query | Single frame | Always BODY classification. Mask = `STICKMAN (2)`. |
 | **Stat-disruptor (banana)** | Thrown Area2D projectile (direct hit), then a persistent `BananaFloor` Area2D floor-peel hazard at the landing point (weapons.md Rule 7) | Projectile: transitions to floor-peel on first hit; peel: single-trigger `peel_triggered` flag | Projectile: until first hit / 640 px / wall contact. Peel: 3.5s | Direct hit: `base_damage = 3`, heavy knockback — standard Combat dispatch. Peel slip: pure impulse via `stickman.apply_external_impulse`, bypasses Combat entirely (Weapons owns). |
