@@ -1,0 +1,73 @@
+# Prototype Report: full-round
+
+> Status: **AWAITING HUMAN PLAYTEST** — code complete, headless auto-test PASS
+> (2026-07-14). The G7/G8 verdicts below can only come from a played session
+> (protocol in `HOW_TO_RUN.md`).
+
+## Hypothesis
+
+A full round — 4 stickmen, 4 weapons, danger zone, round/match lifecycle — holds 60 fps
+and delivers the pillars; specifically the kill reads as spectacle (GATE G7) and knockback
+stays legible in a 4-stickman melee (GATE G8).
+
+## Approach
+
+Built on the `combat-vertical-slice` baseline (copied, not imported). Added: 3 chaser
+bots on the same `input_vector` interface as the player; Slingshot / Bomb / Banana with
+the revised weapons.md numbers (bomb = linear flight clamped at 480 px + visual arc,
+fuse 1.2s from landing, dead-only AOE; banana = 3 dmg + kb 1600 direct, independent
+BananaFloor with 0.3s arm delay, slip 1200 random-dir; slingshot = hold-aim at 50% speed,
+550 px/s pellet, 3 ammo); Mocio spin via `apply_torque_impulse(±6000)`; 4 chalk rings
+with the deterministic W-F7 rarity roll (seed = match_id·31 + round_n + 12345);
+prototype-level danger zone (linear shrink, 5 HP/s DoT); minimal RSM
+(ROUND_INTRO 2.0s → FIGHTING → KILL_SHOT time_scale 0.05 ×1.6s → POST_ROUND 3.0s →
+best-of-3, simultaneous-death DRAW). ~2,100 lines GDScript across 8 scripts.
+
+## Result
+
+**Headless (measured 2026-07-14):**
+- `[TEST] PASS` — round win credited through the full FSM path; KILL_SHOT freeze observed
+  (time_scale 0.050); wins table increments; rarity roll deterministic for fixed seed
+  (match_id=42, round 0 → [Mocio, Mocio, Bomb, Mocio]).
+- Bomb dead-only-AOE contract verified live: alive dummy 100→22 HP via `apply_damage`
+  (dmg 78, kb 1895 through the pending_knockback chain); dead dummy HP unchanged,
+  impulse-only.
+- Corpse launch at J=2233 measured 167 px vs ~324 px open-field prediction — **wall-
+  bounded** (settle 0.15s). In this arena most big corpse launches will hit a wall;
+  G7 therefore includes "does the wall THUD read as drama".
+
+**Playtest (to fill):**
+- G7 kill spectacle per weapon: [ ]
+- G8 third-party legibility in melee: [ ]
+- Pacing / danger-zone pressure: [ ]
+- Rarity feel over ~6 rounds: [ ]
+- Bugs / unfair moments: [ ]
+
+## Metrics
+
+- Headless FSM timings: ROUND_INTRO → FIGHTING at frame 122 (2.0s @60Hz ✓)
+- Perf: [ ] (HUD FPS during worst moment — fill from playtest)
+- Iterations to green test: 2 agent sessions (interrupted once by session limit)
+
+## Recommendation: **TBD — pending playtest**
+
+(The prototyper's build answers the mechanical half: the revised contracts survive
+contact with a real scene. The pillar half — G7/G8 — is subjective and needs the human.)
+
+## If Proceeding
+
+- Danger Zone + Stickman Spawning + Bot AI need their GDDs next (this prototype used
+  prototype-level stand-ins for all three)
+- Production rewrite from scratch per prototype rules; the dead-only AOE, torque spin,
+  bomb flight, and peel arm-delay implementations here are reference-only
+- Wall-bounded corpse launches: consider whether G7 needs a wall-impact accent
+  (SFX/VFX) — feed to Audio/VFX GDDs
+
+## Lessons Learned
+
+- The dead-only AOE contract is implementable exactly as specced — no edge case forced
+  a deviation
+- Corpse-launch distance predictions (0.87×J/6) assume open field; in a 1280×720 walled
+  arena, launches above ~J=1200 routinely wall-out. The drama budget shifts to impact,
+  spin, and the freeze — relevant to the G7 sign-off criteria
+- 4 stickmen + projectiles + zone ran clean headless; windowed perf to confirm in playtest
