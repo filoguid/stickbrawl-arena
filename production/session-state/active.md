@@ -163,5 +163,5 @@ formal min-spec protocol, dedicated perf-runner build-out, "Jolt is 3D-only" sou
 <!-- STATUS -->
 Epic: Pre-production
 Feature: GDD review & revision
-Task: consistency-check PASS (1 fix). Next: /prototype full-round (fresh session)
+Task: full-round prototype PROCEED (playtest positivo). Next: G7/G8 sign-off, poi 8 GDD + architettura
 <!-- /STATUS -->

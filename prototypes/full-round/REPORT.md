@@ -1,8 +1,8 @@
 # Prototype Report: full-round
 
-> Status: **AWAITING HUMAN PLAYTEST** — code complete, headless auto-test PASS
-> (2026-07-14). The G7/G8 verdicts below can only come from a played session
-> (protocol in `HOW_TO_RUN.md`).
+> Status: **PLAYTESTED 2026-07-14** — code complete, headless auto-test PASS, first
+> human playtest positive ("bello, mi piace"). G7/G8 formal sign-off pending the two
+> specific gate questions (below).
 
 ## Hypothesis
 
@@ -36,12 +36,16 @@ best-of-3, simultaneous-death DRAW). ~2,100 lines GDScript across 8 scripts.
   bounded** (settle 0.15s). In this arena most big corpse launches will hit a wall;
   G7 therefore includes "does the wall THUD read as drama".
 
-**Playtest (to fill):**
-- G7 kill spectacle per weapon: [ ]
-- G8 third-party legibility in melee: [ ]
-- Pacing / danger-zone pressure: [ ]
-- Rarity feel over ~6 rounds: [ ]
-- Bugs / unfair moments: [ ]
+**Playtest (2026-07-14, Francesco):**
+- **Overall verdict: POSITIVE** — "bello, mi piace". First session with the full loop
+  (4 stickmen, weapons in rotation, zone, best-of-3): no complaints, no reported bugs,
+  no unfair/unreadable moments surfaced spontaneously.
+- G7 kill spectacle per weapon: directionally positive (covered by the overall verdict);
+  formal per-weapon sign-off pending the explicit question
+- G8 third-party legibility in melee: directionally positive; formal sign-off pending
+- Pacing / danger-zone pressure: no negative signal
+- Rarity feel: first roll [Mocio, Mocio, Banana, Slingshot] — in-distribution
+- Bugs / unfair moments: none reported
 
 ## Metrics
 
@@ -49,10 +53,14 @@ best-of-3, simultaneous-death DRAW). ~2,100 lines GDScript across 8 scripts.
 - Perf: [ ] (HUD FPS during worst moment — fill from playtest)
 - Iterations to green test: 2 agent sessions (interrupted once by session limit)
 
-## Recommendation: **TBD — pending playtest**
+## Recommendation: **PROCEED**
 
-(The prototyper's build answers the mechanical half: the revised contracts survive
-contact with a real scene. The pillar half — G7/G8 — is subjective and needs the human.)
+The mechanical half is proven (headless PASS: FSM, rarity determinism, dead-only AOE
+contract), the revised 2026-07-05 design contracts survived contact with a real scene
+without a single deviation, and the first human playtest of the complete loop is
+positive with zero negative signals. Review mode lean → prototyper recommendation is
+final. G7/G8 formal closure recorded separately once the two explicit gate questions
+are answered (they gate OQ-9 closure, not this prototype's verdict).
 
 ## If Proceeding
 

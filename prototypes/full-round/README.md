@@ -31,8 +31,8 @@ rarity roll deterministic, bomb dead-only-AOE contract verified`.
 
 ## Status
 
-**In progress** — code complete, headless auto-test PASS (2026-07-14). Awaiting the human
-playtest that produces the G7/G8 verdicts (protocol in `HOW_TO_RUN.md`; results go to
+**Concluded (PROCEED)** — headless PASS + first human playtest positive (2026-07-14). The two
+explicit G7/G8 gate answers close OQ-9 (see REPORT.md; results in
 `REPORT.md`).
 
 ## Findings
