@@ -182,6 +182,8 @@ func _enter_round_intro() -> void:
 	var spawn_points := _get_spawn_points()
 	for i in range(4):
 		stickmen[i].round_reset(spawn_points[i])
+		stickmen[i].mocio_swing_active = false
+		swing_arcs[i].visible = false
 	zone_phase = ZonePhase.SAFE
 	zone_radius = ZONE_MAX_RADIUS
 	_alive_flags = [true, true, true, true]
@@ -499,6 +501,10 @@ func _clear_round_dynamic_nodes() -> void:
 func _update_weapons_all(delta: float) -> void:
 	for sm in stickmen:
 		if not sm.is_alive():
+			# BUG FIX 2026-07-14: a stickman that dies mid-swing left its arc
+			# Polygon2D visible forever (playtest: "strisciate dei colpi").
+			sm.mocio_swing_active = false
+			swing_arcs[sm.stickman_index].visible = false
 			continue
 		_update_mocio(sm, delta)
 		_update_slingshot(sm, delta)
