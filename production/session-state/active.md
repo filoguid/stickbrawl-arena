@@ -107,8 +107,8 @@ constants + envelope notes). NEXT: lean re-checks ×4 (fresh sessions) → flip 
 | G4 | F5 body-thud wiring + validation with placeholder SFX | F5 / AC coverage | Week 2 |
 | G5 | Velocity-source API spec for F5 (`body_entered` has no contact data → `_integrate_forces` or `linear_velocity.length()` approximation) | F5 wiring | with G4 |
 | G6 | Chase-absorption balance ruling (E16 — always-advance dominant-strategy risk) | Combat/Weapons tuning + Bot AI design | Bot-AI GDD / Week 2-3 tuning |
-| G7 | Pillar-2 spectacle sign-off (corpse-launch drama) | OQ-9 closure | full-round playtest with SFX/VFX/shake |
-| G8 | 3rd-party knockback legibility in a 4-stickman melee | Pillar 1 validation | full-round playtest |
+| G7 | ~~Pillar-2 spectacle sign-off~~ **CLOSED 2026-07-14** (full-round playtest: "si, ma solo con alcune armi" — per-weapon drama notes routed to Audio/VFX GDDs, no knockback retune; OQ-9 fully resolved) | — | Done |
+| G8 | ~~3rd-party knockback legibility~~ **CLOSED 2026-07-14** (full-round playtest: "quasi sempre" — observation note carried to the full-fidelity playtest; impact stars + SFX expected to close the residual) | — | Done |
 
 ### DEFERRED (6, anti scope-creep — registered, no action)
 AC-M-F15 counter-steer test (recommended), `docs/engine-reference/godot/modules/physics-2d.md`,
@@ -163,5 +163,5 @@ formal min-spec protocol, dedicated perf-runner build-out, "Jolt is 3D-only" sou
 <!-- STATUS -->
 Epic: Pre-production
 Feature: GDD review & revision
-Task: full-round prototype PROCEED (playtest positivo). Next: G7/G8 sign-off, poi 8 GDD + architettura
+Task: G7+G8 CLOSED, OQ-9 resolved. Next: 8 remaining GDDs -> /review-all-gdds -> architecture
 <!-- /STATUS -->

@@ -40,9 +40,15 @@ best-of-3, simultaneous-death DRAW). ~2,100 lines GDScript across 8 scripts.
 - **Overall verdict: POSITIVE** — "bello, mi piace". First session with the full loop
   (4 stickmen, weapons in rotation, zone, best-of-3): no complaints, no reported bugs,
   no unfair/unreadable moments surfaced spontaneously.
-- G7 kill spectacle per weapon: directionally positive (covered by the overall verdict);
-  formal per-weapon sign-off pending the explicit question
-- G8 third-party legibility in melee: directionally positive; formal sign-off pending
+- **G7 kill spectacle: CLOSED — "Sì, ma solo con alcune armi"**. The kill reads as
+  tell-a-friend spectacle with the drama weapons; not uniformly across the roster.
+  Consistent with the W-F3 legibility decision (common weapons trade per-hit drama for
+  cadence; bomb/banana/corpse-launch carry the spectacle). Action: per-weapon drama
+  notes feed Audio/VFX GDDs (impact accents where the physics alone isn't enough) —
+  NOT a knockback retune.
+- **G8 melee legibility: CLOSED — "Quasi sempre"**. Readable in 1v1 and almost always
+  in 3-4 melees at placeholder fidelity. Observation note carried to the full-fidelity
+  playtest (impact stars + per-weapon SFX should close the residual gap).
 - Pacing / danger-zone pressure: no negative signal
 - Rarity feel: first roll [Mocio, Mocio, Banana, Slingshot] — in-distribution
 - Bugs / unfair moments: none reported

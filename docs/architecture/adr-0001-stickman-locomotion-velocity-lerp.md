@@ -274,10 +274,10 @@ unchanged so only F1's internals and F3's envelope math move.
 - [x] `combat-vertical-slice` prototype (2026-07-05, PROCEED): Mocio combat loop validated —
       pacing confirmed by playtest, live shove ≈ J/20 in combat, corpse launch measured
       102–153 px (~0.87× of J/6, 3 consistent runs), live/corpse differential ≈ 4×, Alt 3
-      fallback not triggered. **Knockback mechanism: RESOLVED. Pillar-2 spectacle
-      (corpse-launch drama) remains an OPEN validation gate** (Movement OQ-9): inconclusive
-      at placeholder fidelity — sign-off at the full-round playtest with SFX/VFX/camera shake;
-      bomb-vs-mocio differentiation check moves there too (bomb not yet prototyped).
+      fallback not triggered. **Knockback mechanism: RESOLVED. Pillar-2 spectacle: CLOSED
+      2026-07-14** (full-round playtest, GATE G7): "spectacle with some weapons, not all" —
+      per-weapon drama notes routed to Audio/VFX (impact accents), no knockback retune.
+      Movement OQ-9 fully resolved; see `prototypes/full-round/REPORT.md`.
 - [ ] AC-M-F11 (input speed bounded by MOVE_SPEED) and AC-M-F12 (knockback NOT hard-clamped,
       monotonic decay) pass in `tests/unit/movement/`
 - [ ] AC-M-E01/E02 (wall press, 2-body pile-up: no clipping, no NaN) pass
