@@ -2,7 +2,7 @@
 
 > **Status**: Draft
 > **Created**: 2026-05-09
-> **Last Updated**: 2026-07-05 (11 GDDs complete; **5 core GDDs Approved**: Movement, Arena, Combat, Weapons, RSM)
+> **Last Updated**: 2026-07-16 (15 GDDs: 5 core Approved + wave-1 authored — Stickman/Weapon Spawning, Danger Zone, Bot AI pending review)
 > **Source Concept**: design/gdd/game-concept.md
 > **Visual Authority**: design/art/art-bible.md
 
@@ -30,12 +30,12 @@ The systems are ordered by the four pillars: every Foundation system enables *Ca
 | 8 | Arena / Map Loader | Core | MVP | **Approved** (lean re-check 2026-07-05: 3/3 closed, layer table = Movement Rule 9 exact — see review log) | design/gdd/arena-map-loader.md | Crayon Wobble Shader |
 | 9 | Movement (Ragdoll Physics) | Gameplay | MVP | **Approved** (lean re-check 2026-07-05: 16/16 FIX-NOW closed — see review log; 8 GATEs registered in active.md) | design/gdd/movement.md | Input, Camera/View, Health & Damage |
 | 10 | Combat / Hit Detection | Gameplay | MVP | **Approved** (lean re-check 2026-07-05: 5/5 closed after same-pass residual fixes — see review log) | design/gdd/combat-hit-detection.md | Movement, Health & Damage, VFX, Camera/View, Audio, Crayon Wobble Shader, Weapons |
-| 11 | Stickman Spawning (inferred) | Gameplay | MVP | Not Started | — | Arena, Movement |
+| 11 | Stickman Spawning | Gameplay | MVP | Designed (pending review) | design/gdd/stickman-spawning.md | Arena, Movement, RSM, H&D, Weapons, Combat, Wobble Shader |
 | 12 | Round State Machine | Core | MVP | **Approved** (lean re-check 2026-07-05: 4/4 closed after same-pass AC/table sync fixes; save-load.md mirrored — see review log) | design/gdd/round-state-machine.md | Health & Damage, Save/Load, Camera, Audio, Arena, Weapons, Bot AI, Stickman Spawning |
 | 13 | Weapons | Gameplay | MVP | **Approved** (lean re-check 2026-07-05: 6/6 closed, travel table arithmetic verified — see review log) | design/gdd/weapons.md | Movement, Combat, VFX, Audio, Arena, RSM, Wobble Shader |
-| 14 | Weapon Spawning (inferred) | Gameplay | MVP | Not Started | — | Arena, Weapons |
-| 15 | Danger Zone (Shrinking Arena) | Gameplay | MVP | Not Started | — | Arena, Health & Damage, Round State Machine |
-| 16 | Bot AI | Gameplay | MVP | Not Started | — | Movement, Weapons, Combat, Arena |
+| 14 | Weapon Spawning | Gameplay | MVP | Designed (pending review) | design/gdd/weapon-spawning.md | Arena, Weapons |
+| 15 | Danger Zone (Shrinking Arena) | Gameplay | MVP | Designed (pending review) | design/gdd/danger-zone.md | Arena, Health & Damage, Round State Machine |
+| 16 | Bot AI | Gameplay | MVP | Designed (pending review) | design/gdd/bot-ai.md | Movement, Weapons, Combat, Arena, Danger Zone (soft) |
 | 17 | HUD (in-match UI) (inferred) | UI | MVP | Not Started | — | Health & Damage, Round State Machine, Weapons |
 | 18 | Pre/Post-Round Screens (inferred) | UI | MVP | Not Started | — | Round State Machine, Audio, VFX |
 | 19 | Stat Tracking (minimal) | Meta | MVP | Not Started | — | Save/Load, Round State Machine |
@@ -186,7 +186,7 @@ The Round State Machine listens to Health & Damage death events but does not dri
 | Design docs started | 11 |
 | Design docs reviewed | 0 |
 | Design docs approved | 0 |
-| MVP systems designed | 11/19 (5 Foundation + H&D + Arena + Movement + Combat + Weapons + RSM) |
+| MVP systems designed | 15/19 (5 Foundation + H&D + Arena + Movement + Combat + Weapons + RSM + Spawning x2 + Danger Zone + Bot AI) |
 | Vertical Slice systems designed | 0/4 |
 | Full Vision systems designed | 0/1 |
 

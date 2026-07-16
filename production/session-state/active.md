@@ -163,5 +163,5 @@ formal min-spec protocol, dedicated perf-runner build-out, "Jolt is 3D-only" sou
 <!-- STATUS -->
 Epic: Pre-production
 Feature: GDD review & revision
-Task: G7+G8 CLOSED, OQ-9 resolved. Next: 8 remaining GDDs -> /review-all-gdds -> architecture
+Task: Wave-1 GDDs authored (spawning x2, danger-zone, bot-ai). Next: wave-1 reviews + wave-2 authoring
 <!-- /STATUS -->

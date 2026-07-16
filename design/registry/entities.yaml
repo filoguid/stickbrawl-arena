@@ -37,7 +37,7 @@
 #   Each entry: name, status, source, referenced_by[], attributes{}, added, revised
 
 version: 1
-last_updated: "2026-07-14"  # arena_id_mvp added by /consistency-check; 2026-07-05 revision constants verified
+last_updated: "2026-07-16"  # +29 entries from wave-1 GDDs (stickman-spawning, weapon-spawning, danger-zone, bot-ai)
 
 # ─── ENTITIES ────────────────────────────────────────────────────────────────
 # Named game-world objects: enemies, NPCs, characters, factions, bosses.
@@ -112,7 +112,7 @@ formulas:
     source: design/gdd/arena-map-loader.md
     referenced_by:
       - design/gdd/arena-map-loader.md
-      # Future: design/gdd/stickman-spawning.md will reference for spawn picker logic
+      - design/gdd/stickman-spawning.md
     variables:
       - round_n
     output_range: ["4 distinct ints in [0,5]", "4 distinct ints in [0,5]"]
@@ -394,6 +394,52 @@ formulas:
 #       damage_cap in combat.md clamps at 999."
 #     added: 2026-03-26
 #     revised: ""
+
+
+
+  - name: stickman_slot_marker_assignment
+    status: active
+    source: design/gdd/stickman-spawning.md
+    referenced_by: [design/gdd/stickman-spawning.md]
+    variables: [slot_i, round_n]
+    output_range: ["4 distinct Marker2D refs", "4 distinct Marker2D refs"]
+    expression: "slot_marker(i, n) = arena_loader.get_stickman_spawn_points()[i]"
+    notes: "Direct 1:1 consumption of Arena's stickman_spawn_rotation -- introduces no new RNG."
+    added: 2026-07-16
+    revised: ""
+
+  - name: stickman_slot_archetype_assignment
+    status: active
+    source: design/gdd/stickman-spawning.md
+    referenced_by: [design/gdd/stickman-spawning.md]
+    variables: [slot_i]
+    output_range: ["1 of 4 fixed archetype records", "1 of 4 fixed archetype records"]
+    expression: "archetype(i) = ARCHETYPE_TABLE[i]  # fixed lookup, Spawning Rule 9"
+    notes: "MVP: slot0=player (Mr. Sketch Pink, hollow head); slots1-3=bot visual archetypes. Visual only in MVP -- Bot AI is single-tier."
+    added: 2026-07-16
+    revised: ""
+
+  - name: zone_radius_schedule
+    status: active
+    source: design/gdd/danger-zone.md
+    referenced_by: [design/gdd/danger-zone.md]
+    variables: [phase, elapsed_closing, T_CLOSE_eff, T_LETHAL_eff, ZONE_MAX_RADIUS, ZONE_MIN_RADIUS, ZONE_HOP_INTERVAL]
+    output_range: ["150 px", "625 px"]
+    expression: "SAFE/WARNING: radius=625. CLOSING: radius=lerp(625,150,clamp(elapsed_closing/(T_LETHAL_eff-T_CLOSE_eff),0,1)), re-sampled only at ZONE_HOP_INTERVAL hops. LETHAL: instant snap to 150 on phase_changed signal."
+    notes: "DZ F1. References RSM's rsm_danger_zone_t_close/t_lethal/round3_tempo_factor rather than duplicating. Stepped, not continuous: visible boundary and DoT hit-test radius are always identical (no legibility desync -- Art Bible 2.4 hops as mechanics)."
+    added: 2026-07-16
+    revised: ""
+
+  - name: zone_dot_accumulation
+    status: active
+    source: design/gdd/danger-zone.md
+    referenced_by: [design/gdd/danger-zone.md]
+    variables: [distance_to_center, current_radius, zone_dot_rate, delta, zone_dot_accum]
+    output_range: ["0 HP", "integer HP per flush"]
+    expression: "if distance>radius: accum += rate*delta; if accum>=1.0: flush floor(accum) via apply_damage(target, dmg, BODY, Vector2.ZERO), subtract flushed. else: accum=0 (no partial credit across re-entry)."
+    notes: "DZ F2. Same accumulator pattern as the prototype (human-playtest-validated). Always zero knockback, killer=null environmental attribution (matches H&D nullable-killer DoT case)."
+    added: 2026-07-16
+    revised: ""
 
 
 # ─── CONSTANTS ───────────────────────────────────────────────────────────────
@@ -1413,3 +1459,261 @@ constants:
 #     unit: slots
 #     added: 2026-03-26
 #     revised: ""
+
+  - name: weapon_spawn_round_start_budget_ms
+    status: active
+    source: design/gdd/weapon-spawning.md
+    referenced_by:
+      - design/gdd/weapon-spawning.md
+      - design/gdd/weapons.md
+    value: 50
+    unit: milliseconds
+    notes: "Wall-clock budget for round-start orchestration (WS-F1): consume Arena's 4 active markers, roll W-F7 rarity, instantiate 4 weapon scenes, mount halos. Supersedes weapons.md's provisional AC-WP-03 budget; that AC's ownership moves to weapon-spawning WS8."
+    added: 2026-07-16
+    revised: ""
+
+  - name: weapon_spawn_refill_enabled
+    status: active
+    source: design/gdd/weapon-spawning.md
+    referenced_by: [design/gdd/weapon-spawning.md]
+    value: false
+    unit: boolean
+    notes: "LOCKED false for MVP (weapon-spawning Rule 7 -- no-refill policy). A depleted ring does not respawn before round_ended. Scarcity is a deliberate Pillar 3 driver. V1 may reconsider (OQ-WS-01)."
+    added: 2026-07-16
+    revised: ""
+
+  - name: player_slot_index
+    status: active
+    source: design/gdd/stickman-spawning.md
+    referenced_by:
+      - design/gdd/stickman-spawning.md
+      - design/gdd/round-state-machine.md
+    value: 0
+    unit: slot_index
+    notes: "LOCKED. Formalizes RSM's existing convention (_round_winner int, 0=player, 1-3=bot_a/b/c)."
+    added: 2026-07-16
+    revised: ""
+
+  - name: stickman_hand_anchor_offset
+    status: provisional
+    source: design/gdd/stickman-spawning.md
+    referenced_by:
+      - design/gdd/stickman-spawning.md
+      - design/gdd/weapons.md
+    value: "(25, -10)"
+    unit: px_local_offset
+    notes: "Resolves weapons.md Rule 3's previously-unowned 'hand anchor' reference. PROVISIONAL pending Weapons visual pass (spawning OQ-2)."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_reaction_delay_s
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 0.2
+    unit: seconds_scaled_time
+    notes: "Bot AI Rule 4 / BAI-F3. How fast a bot reacts to a new stimulus (new target, damage taken, target death, zone change). Range 0.15-0.35. One of the 3 'not an aimbot' knobs. PROVISIONAL."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_decision_interval_s
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 0.6
+    unit: seconds_scaled_time
+    notes: "Bot AI Rule 3. Coarse decision-tick cadence (state resolution, target re-selection, aim resampling); compute_intent_vector() runs every physics frame reading cached results. Range 0.4-1.0."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_min_state_dwell_s
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 0.4
+    unit: seconds_scaled_time
+    notes: "Bot AI Rule 6 / BAI-F2. Minimum dwell before ENGAGE<->REPOSITION can flip again -- prevents boundary flicker. Range 0.3-0.8."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_aim_error_deg
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 8
+    unit: degrees
+    notes: "Bot AI Rule 10 / BAI-F4. Random cone applied to fired/thrown aim, resampled per decision tick. Range 5-15. Primary 'not an aimbot' knob."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_approach_hysteresis_px
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 20
+    unit: pixels
+    notes: "Bot AI BAI-F2. Hysteresis margin on engagement-band boundaries. Range 10-40."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_mocio_reposition_dwell_s
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 0.3
+    unit: seconds_scaled_time
+    notes: "Bot AI Rule 6/7 -- GATE G6 mitigation. Post-swing back-off/strafe dwell for Mocio bots before re-approaching (breaks always-advance; restores full-strength knockback windows per movement E16). Range 0.2-0.5."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_slingshot_engage_band_min_px
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 250
+    unit: pixels
+    notes: "Bot AI Rule 7. Slingshot fire-band lower bound. Range 150-300."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_slingshot_engage_band_max_px
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 500
+    unit: pixels
+    notes: "Bot AI Rule 7. Slingshot fire-band upper bound. Range 400-700."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_slingshot_abort_range_px
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 150
+    unit: pixels
+    notes: "Bot AI Rule 7. Below this, Slingshot bots abort to REPOSITION.BACK_OFF (melee danger). Range 100-200."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_bomb_self_safety_margin_px
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 200
+    unit: pixels
+    notes: "Bot AI Rule 7 / BAI-F7. Minimum predicted-landing distance from self before a Bomb bot throws. Must exceed weapon_bomb_aoe_radius (160). Range 160-260."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_bomb_post_throw_retreat_s
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 2.0
+    unit: seconds_scaled_time
+    notes: "Bot AI Rule 7. Retreat after throwing (worst case 1.0s flight + 1.2s fuse). Range 1.5-2.5."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_banana_engage_band_min_px
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 100
+    unit: pixels
+    notes: "Bot AI Rule 7. Banana throw-band lower bound. Range 50-150."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_banana_engage_band_max_px
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 400
+    unit: pixels
+    notes: "Bot AI Rule 7. Banana throw-band upper bound. Range 300-500."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_corridor_wall_proximity_px
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by:
+      - design/gdd/bot-ai.md
+      - design/gdd/arena-map-loader.md
+    value: 100
+    unit: pixels
+    notes: "Bot AI Rule 8 / BAI-F5. Wall distance at which SafeCorridorHint_* blending begins. Range 60-150."
+    added: 2026-07-16
+    revised: ""
+
+  - name: bot_corridor_blend_weight_max
+    status: active
+    source: design/gdd/bot-ai.md
+    referenced_by: [design/gdd/bot-ai.md]
+    value: 0.5
+    unit: blend_weight
+    notes: "Bot AI Rule 8 / BAI-F5. Max corridor-hint steering influence at zero wall distance. Range 0.3-0.6."
+    added: 2026-07-16
+    revised: ""
+
+  - name: zone_max_radius
+    status: active
+    source: design/gdd/danger-zone.md
+    referenced_by: [design/gdd/danger-zone.md]
+    value: 625
+    unit: pixels
+    notes: "Radius during SAFE/WARNING. Derived (DZ F3) from Arena usable-area corner distance (~621.8px), rounded up so the whole play area is covered before any DoT. Clamped vs arena bounds diagonal (734px). Range 550-650. (Prototype used 613 -- left ~9px corner exposed.)"
+    added: 2026-07-16
+    revised: ""
+
+  - name: zone_min_radius
+    status: active
+    source: design/gdd/danger-zone.md
+    referenced_by: [design/gdd/danger-zone.md]
+    value: 150
+    unit: pixels
+    notes: "Radius during LETHAL (final circle). Prototype-validated (full-round playtest PROCEED 2026-07-14). Range 100-220."
+    added: 2026-07-16
+    revised: ""
+
+  - name: zone_dot_rate_closing
+    status: active
+    source: design/gdd/danger-zone.md
+    referenced_by: [design/gdd/danger-zone.md]
+    value: 10
+    unit: hp_per_second
+    notes: "DoT outside the boundary during CLOSING. Range 5-20. Full-HP straggler dies in 10s (inside the 30s/22.5s CLOSING window). WARNING has DoT=0 by design (boundary visible, no damage -- per rsm_danger_zone_t_warn's registered framing; see DZ OQ-DZ-1)."
+    added: 2026-07-16
+    revised: ""
+
+  - name: zone_dot_rate_lethal
+    status: active
+    source: design/gdd/danger-zone.md
+    referenced_by: [design/gdd/danger-zone.md]
+    value: 20
+    unit: hp_per_second
+    notes: "DoT outside the boundary during LETHAL. Range 10-40. Calibrated vs rsm_round_hard_timeout (180s) to force resolution -- shared playtest gate with RSM OQ-RSM-01 (<5% timeout rate)."
+    added: 2026-07-16
+    revised: ""
+
+  - name: zone_hop_interval
+    status: active
+    source: design/gdd/danger-zone.md
+    referenced_by: [design/gdd/danger-zone.md]
+    value: 2.0
+    unit: seconds
+    notes: "Cadence of CLOSING radius (and boundary Line2D) updates -- the 'discrete hops' of Art Bible 2.4. Same value drives visual AND DoT hit-test (no desync). Range 1.0-4.0. Feel knob."
+    added: 2026-07-16
+    revised: ""
+
+  - name: zone_desaturation_ramp
+    status: active
+    source: design/gdd/danger-zone.md
+    referenced_by: [design/gdd/danger-zone.md]
+    value: 3.0
+    unit: seconds
+    notes: "Cool desaturation (-20% scene saturation, red line exempt) ramp-in on CLOSING entry, per Art Bible 2.4. Range 2.0-5.0. Feel knob."
+    added: 2026-07-16
+    revised: ""
