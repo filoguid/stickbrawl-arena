@@ -118,6 +118,9 @@ var swing_arcs: Array = [] # 1 Polygon2D per stickman index (Mocio swing visual)
 # === Weapon rings: Array of Dictionary {node, type, pos, used} ===
 var rings: Array = []
 
+# UX: show a hint when the player clicks while unarmed (0 = hidden)
+var unarmed_hint_until_ms: int = 0
+
 @onready var fps_label: Label
 @onready var status_label: Label
 @onready var controls_label: Label
@@ -824,6 +827,11 @@ func _update_player_input() -> void:
 	player.attack_just_pressed = Input.is_action_just_pressed(&"attack")
 	player.attack_held = Input.is_action_pressed(&"attack")
 	player.attack_just_released = Input.is_action_just_released(&"attack")
+	# UX FIX 2026-07-16 (playtest: "non riesco a colpire, non mi e' chiaro il comando"):
+	# clicking while UNARMED silently did nothing. Give explicit feedback.
+	if player.attack_just_pressed and player.weapon_type == Weapons.NONE:
+		unarmed_hint_until_ms = Time.get_ticks_msec() + 2000
+		print("[HINT] player clicked while UNARMED -- walk into a chalk ring to grab a weapon")
 
 
 func _update_bot_ai(_delta: float) -> void:
@@ -1158,6 +1166,8 @@ func _update_hud_text() -> void:
 		var ammo_str := (" ammo=%d" % sm.weapon_ammo) if sm.weapon_type == Weapons.SLINGSHOT else ""
 		var st := "DEAD" if not sm.is_alive() else "alive"
 		lines.append("%s: HP %d [%s] weapon=%s%s" % [sm.display_name, sm.current_hp, st, w, ammo_str])
+	if player.weapon_type == Weapons.NONE and player.is_alive() and rstate == RState.FIGHTING:
+		lines.append(">>> SEI DISARMATO — cammina dentro un cerchio di gesso per raccogliere un'arma <<<")
 	status_label.text = "\n".join(lines)
 
 
